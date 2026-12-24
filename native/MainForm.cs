@@ -1,4 +1,6 @@
+// Copyright (C) 2026 Tatsukini
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -27,6 +29,12 @@ internal sealed class MainForm : Form
     private string _exportFolder = string.Empty;
     private bool _closing;
     private bool _allowClose;
+    private NotifyIcon? _tray;
+    private bool _trayHintShown;
+    private TaskCompletionSource<bool>? _autosaveFlush;
+    private Panel? _content;
+    private TableLayoutPanel? _shell;
+    private MenuStrip? _menuStrip;
     private static readonly HttpClient UpdateClient = new() { Timeout = TimeSpan.FromMinutes(15) };
     private string _pendingUpdatePath = string.Empty;
     private bool _updateApplying;
@@ -46,10 +54,70 @@ internal sealed class MainForm : Form
         Height = Math.Min(1000, Math.Max(700, work.Height - 48));
 
         LoadPathSettings();
+        CreateShell();
         CreateSplash();
         Shown += async (_, _) => await StartAsync();
         FormClosing += OnFormClosing;
         HandleCreated += OnHandleCreated;
+    }
+
+    private void CreateShell()
+    {
+        _shell = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.FromArgb(7, 5, 10),
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+        _shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        _shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        Controls.Add(_shell);
+
+        _menuStrip = new MenuStrip
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.FromArgb(12, 8, 18),
+            ForeColor = Color.FromArgb(226, 214, 230),
+            Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Regular),
+            Renderer = new DarkMenuRenderer(),
+            GripStyle = ToolStripGripStyle.Hidden,
+            Padding = new Padding(8, 2, 0, 2),
+            Margin = Padding.Empty,
+            CanOverflow = false,
+            AllowItemReorder = false,
+            TabStop = false,
+        };
+
+        var fileMenu = new ToolStripMenuItem("文件");
+        fileMenu.DropDown.Renderer = new DarkMenuRenderer();
+        var settingsItem = new ToolStripMenuItem("设置…")
+        {
+            ShortcutKeyDisplayString = "设置 → 文件",
+            Padding = new Padding(6, 4, 6, 4),
+        };
+        settingsItem.Click += (_, _) => OpenSettingsWindow("files");
+        var newArchiveItem = new ToolStripMenuItem("新建存档…")
+        {
+            ShortcutKeyDisplayString = "保存当前工程后新建",
+            Padding = new Padding(6, 4, 6, 4),
+        };
+        newArchiveItem.Click += (_, _) => PostToMain("{\"action\":\"new-archive-request\"}");
+        fileMenu.DropDownItems.AddRange(new ToolStripItem[] { settingsItem, newArchiveItem });
+        _menuStrip.Items.Add(fileMenu);
+        MainMenuStrip = _menuStrip;
+        _shell.Controls.Add(_menuStrip, 0, 0);
+
+        _content = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Margin = Padding.Empty,
+            BackColor = Color.FromArgb(7, 5, 10),
+        };
+        _shell.Controls.Add(_content, 0, 1);
     }
 
     private void CreateSplash()
@@ -63,7 +131,7 @@ internal sealed class MainForm : Form
             Font = new Font("Segoe UI", 12f, FontStyle.Regular),
             Text = "NEON//SCOPE\r\n\r\n正在启动音频可视化引擎…",
         };
-        Controls.Add(_splash);
+        _content!.Controls.Add(_splash);
     }
 
     private async Task StartAsync()
@@ -85,9 +153,9 @@ internal sealed class MainForm : Form
                 Dock = DockStyle.Fill,
                 DefaultBackgroundColor = Color.FromArgb(7, 5, 10),
             };
-            Controls.Add(_webView);
+            _content!.Controls.Add(_webView);
             _webView.BringToFront();
-            _splash.BringToFront();
+            _splash?.BringToFront();
 
             await _webView.EnsureCoreWebView2Async(_environment);
             var core = _webView.CoreWebView2;
@@ -136,7 +204,7 @@ internal sealed class MainForm : Form
         {
             if (_splash != null)
             {
-                Controls.Remove(_splash);
+                _content!.Controls.Remove(_splash);
                 _splash.Dispose();
                 _splash = null;
             }
@@ -230,7 +298,7 @@ internal sealed class MainForm : Form
             switch (actionElement.GetString())
             {
                 case "open-settings":
-                    OpenSettingsWindow();
+                    OpenSettingsWindow(doc.RootElement.TryGetProperty("tab", out var tabElement) ? tabElement.GetString() : null);
                     break;
                 case "open-stage-window":
                     OpenStageWindow();
@@ -255,6 +323,18 @@ internal sealed class MainForm : Form
                     if (doc.RootElement.TryGetProperty("archive", out var archive))
                         PostToMain($"{{\"action\":\"archive-import\",\"archive\":{archive.GetRawText()}}}");
                     break;
+                case "autosave-flushed":
+                    _autosaveFlush?.TrySetResult(true);
+                    break;
+                case "plugin-update-prompt":
+                    ShowPluginUpdatePrompt(doc.RootElement);
+                    break;
+                case "plugins-changed":
+                    _settingsForm?.PostJson("{\"action\":\"plugins-changed\"}");
+                    break;
+                case "plugin-settings-changed":
+                    _settingsForm?.PostJson(e.WebMessageAsJson);
+                    break;
                 case "app-update-download":
                     DownloadAppUpdate(doc.RootElement);
                     break;
@@ -269,6 +349,44 @@ internal sealed class MainForm : Form
         catch (Exception ex)
         {
             AppPaths.Log("Native bridge message failed: " + ex.Message);
+        }
+    }
+
+    private void ShowPluginUpdatePrompt(System.Text.Json.JsonElement element, IWin32Window? owner = null)
+    {
+        if (!element.TryGetProperty("updates", out var updates) || updates.ValueKind != JsonValueKind.Array) return;
+        var items = new List<PluginUpdateItem>();
+        foreach (var update in updates.EnumerateArray())
+        {
+            var id = update.TryGetProperty("id", out var idElement) ? idElement.GetString() : null;
+            if (string.IsNullOrWhiteSpace(id)) continue;
+            var name = update.TryGetProperty("name", out var nameElement) ? nameElement.GetString() : id;
+            var current = update.TryGetProperty("currentVersion", out var currentElement) ? currentElement.GetString() : null;
+            var latest = update.TryGetProperty("latestVersion", out var latestElement) ? latestElement.GetString() : null;
+            var note = update.TryGetProperty("note", out var noteElement) ? noteElement.GetString() : null;
+            items.Add(new PluginUpdateItem(id!, name ?? id!, current ?? "0.0.0", latest ?? "0.0.0", note ?? ""));
+        }
+        if (items.Count == 0) return;
+        try
+        {
+            using var dialog = new PluginUpdateForm(items);
+            if (dialog.ShowDialog(owner ?? this) != DialogResult.OK)
+            {
+                PostToMain("{\"action\":\"plugin-update-cancel\"}");
+                return;
+            }
+            if (dialog.SelectedIds.Count == 0)
+            {
+                PostToMain("{\"action\":\"plugin-update-cancel\"}");
+                return;
+            }
+            var ids = JsonSerializer.Serialize(dialog.SelectedIds);
+            PostToMain($"{{\"action\":\"plugin-update-apply\",\"ids\":{ids}}}");
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Plugin update dialog failed: " + ex);
+            PostToMain("{\"action\":\"plugin-update-cancel\"}");
         }
     }
 
@@ -323,7 +441,7 @@ internal sealed class MainForm : Form
         catch (Exception ex) { AppPaths.Log("Open folder failed: " + ex.Message); }
     }
 
-    private void OpenSettingsWindow()
+    private void OpenSettingsWindow(string? tab = null)
     {
         try
         {
@@ -333,9 +451,10 @@ internal sealed class MainForm : Form
                 if (!_settingsForm.Visible) _settingsForm.Show();
                 _settingsForm.Activate();
                 _settingsForm.BringToFront();
+                if (!string.IsNullOrWhiteSpace(tab)) _settingsForm.OpenTab(tab!);
                 return;
             }
-            var form = new SettingsForm(_environment, _server.BaseUrl);
+            var form = new SettingsForm(_environment, _server.BaseUrl, tab);
             form.SettingsChanged += OnSettingsChanged;
             form.FormClosed += (_, _) => _settingsForm = null;
             _settingsForm = form;
@@ -661,6 +780,7 @@ internal sealed class MainForm : Form
             };
             Process.Start(psi);
             AppPaths.Log("Applying update; restarting via helper script.");
+            _closing = true;
             await ShutdownAsync();
         }
         catch (Exception ex)
@@ -714,6 +834,16 @@ internal sealed class MainForm : Form
                         PostToMain($"{{\"action\":\"archive-import\",\"archive\":{archive.GetRawText()}}}");
                     return;
                 }
+                if (action == "plugin-update-prompt")
+                {
+                    ShowPluginUpdatePrompt(doc.RootElement, sender as IWin32Window);
+                    return;
+                }
+                if (action == "plugin-settings-changed")
+                {
+                    PostToMain(json);
+                    return;
+                }
                 if (action == "app-update-download")
                 {
                     DownloadAppUpdate(doc.RootElement);
@@ -747,6 +877,40 @@ internal sealed class MainForm : Form
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
         AppPaths.Log("WebView2 process failed: " + e.ProcessFailedKind);
+    }
+
+    private sealed class DarkMenuColorTable : ProfessionalColorTable
+    {
+        public override Color MenuBorder => Color.FromArgb(58, 43, 72);
+        public override Color MenuItemBorder => Color.FromArgb(58, 43, 72);
+        public override Color MenuItemSelected => Color.FromArgb(52, 28, 64);
+        public override Color MenuItemSelectedGradientBegin => Color.FromArgb(52, 28, 64);
+        public override Color MenuItemSelectedGradientEnd => Color.FromArgb(52, 28, 64);
+        public override Color ToolStripDropDownBackground => Color.FromArgb(18, 12, 26);
+        public override Color ImageMarginGradientBegin => Color.FromArgb(18, 12, 26);
+        public override Color ImageMarginGradientMiddle => Color.FromArgb(18, 12, 26);
+        public override Color ImageMarginGradientEnd => Color.FromArgb(18, 12, 26);
+        public override Color MenuStripGradientBegin => Color.FromArgb(12, 8, 18);
+        public override Color MenuStripGradientEnd => Color.FromArgb(12, 8, 18);
+        public override Color MenuItemPressedGradientBegin => Color.FromArgb(44, 26, 56);
+        public override Color MenuItemPressedGradientEnd => Color.FromArgb(44, 26, 56);
+        public override Color ToolStripGradientBegin => Color.FromArgb(12, 8, 18);
+        public override Color ToolStripGradientMiddle => Color.FromArgb(12, 8, 18);
+        public override Color ToolStripGradientEnd => Color.FromArgb(12, 8, 18);
+    }
+
+    private sealed class DarkMenuRenderer : ToolStripProfessionalRenderer
+    {
+        public DarkMenuRenderer() : base(new DarkMenuColorTable())
+        {
+            RoundedEdges = false;
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Selected ? Color.White : Color.FromArgb(232, 219, 233);
+            base.OnRenderItemText(e);
+        }
     }
 
     private void OnHandleCreated(object? sender, EventArgs e)
@@ -794,18 +958,100 @@ internal sealed class MainForm : Form
     private async void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
         if (_allowClose) return;
+        if (_closing)
+        {
+            e.Cancel = true;
+            return;
+        }
         e.Cancel = true;
-        if (_closing) return;
+
+        if (e.CloseReason == CloseReason.WindowsShutDown || e.CloseReason == CloseReason.TaskManagerClosing)
+        {
+            _closing = true;
+            await ShutdownAsync();
+            return;
+        }
+
+        // The page owns the project state; ask it whether anything changed since
+        // launch. A clean session closes immediately without the tray prompt.
+        var hasChanges = true;
+        try
+        {
+            var core = _webView?.CoreWebView2;
+            if (core != null)
+            {
+                var json = await core.ExecuteScriptAsync(
+                    "window.neonScope && window.neonScope._sessionHasChanges ? (window.neonScope._sessionHasChanges() ? '1' : '0') : '1'");
+                hasChanges = (json ?? "1").Replace("\"", "").Trim() != "0";
+            }
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Session change check failed: " + ex.Message);
+        }
+        if (!hasChanges)
+        {
+            AppPaths.Log("No project changes since launch; closing without prompt.");
+            _closing = true;
+            await ShutdownAsync();
+            return;
+        }
+
+        var behavior = LoadCloseBehavior();
+        CloseChoice choice;
+        var remember = false;
+        if (behavior.Remember && behavior.Mode == "tray")
+        {
+            choice = CloseChoice.Tray;
+        }
+        else if (behavior.Remember && behavior.Mode == "close")
+        {
+            choice = CloseChoice.Exit;
+        }
+        else
+        {
+            using var dialog = new CloseConfirmForm();
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+            choice = dialog.Choice;
+            remember = dialog.Remember;
+            if (remember) SaveCloseBehavior(choice == CloseChoice.Tray ? "tray" : "close");
+        }
+
+        if (choice == CloseChoice.Tray)
+        {
+            MinimizeToTray();
+            return;
+        }
+        if (choice != CloseChoice.Exit) return;
+        _closing = true;
         await ShutdownAsync();
     }
 
     private async Task ShutdownAsync()
     {
-        if (_closing && _allowClose) return;
-        _closing = true;
         Text = "NEON//SCOPE — 正在关闭…";
         try
         {
+            // Persist the latest project before tearing the WebView down so an
+            // enabled autosave restore resumes exactly where the user left off.
+            // ExecuteScriptAsync cannot await a promise returned by the page, so
+            // the page signals completion with a second web message instead.
+            try
+            {
+                var core = _webView?.CoreWebView2;
+                if (core != null)
+                {
+                    _autosaveFlush = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    core.PostWebMessageAsJson("{\"action\":\"flush-autosave\"}");
+                    await Task.WhenAny(_autosaveFlush.Task, Task.Delay(TimeSpan.FromSeconds(8)));
+                    _autosaveFlush = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppPaths.Log("Final autosave flush failed: " + ex.Message);
+            }
+
             _lifetime.Cancel();
             if (_settingsForm != null && !_settingsForm.IsDisposed)
             {
@@ -830,9 +1076,112 @@ internal sealed class MainForm : Form
         }
         finally
         {
+            if (_tray != null)
+            {
+                _tray.Visible = false;
+                _tray.Dispose();
+                _tray = null;
+            }
             _allowClose = true;
             Close();
         }
+    }
+
+    private void MinimizeToTray()
+    {
+        EnsureTray();
+        ShowInTaskbar = false;
+        Hide();
+        if (!_trayHintShown && _tray != null)
+        {
+            _tray.ShowBalloonTip(2600, "NEON//SCOPE", "程序已最小化到托盘，双击图标可恢复窗口。", ToolTipIcon.Info);
+            _trayHintShown = true;
+        }
+        AppPaths.Log("Main window minimized to tray.");
+    }
+
+    private void EnsureTray()
+    {
+        if (_tray != null) return;
+        var menu = new ContextMenuStrip();
+        var show = new ToolStripMenuItem("显示 NEON//SCOPE");
+        show.Click += (_, _) => RestoreFromTray();
+        var exit = new ToolStripMenuItem("退出");
+        exit.Click += async (_, _) =>
+        {
+            if (_closing) return;
+            _closing = true;
+            await ShutdownAsync();
+        };
+        menu.Items.Add(show);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(exit);
+        _tray = new NotifyIcon
+        {
+            Icon = Icon ?? SystemIcons.Application,
+            Text = "NEON//SCOPE",
+            Visible = true,
+            ContextMenuStrip = menu,
+        };
+        _tray.DoubleClick += (_, _) => RestoreFromTray();
+        _tray.BalloonTipClicked += (_, _) => RestoreFromTray();
+    }
+
+    private void RestoreFromTray()
+    {
+        ShowInTaskbar = true;
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        BringToFront();
+    }
+
+    private sealed class CloseBehavior
+    {
+        public string Mode { get; set; } = string.Empty;
+        public bool Remember { get; set; }
+    }
+
+    private static string CloseBehaviorPath => Path.Combine(AppPaths.Root, "close-behavior.json");
+
+    private static CloseBehavior LoadCloseBehavior()
+    {
+        try
+        {
+            if (!File.Exists(CloseBehaviorPath)) return new CloseBehavior();
+            var behavior = JsonSerializer.Deserialize<CloseBehavior>(File.ReadAllText(CloseBehaviorPath));
+            return behavior ?? new CloseBehavior();
+        }
+        catch
+        {
+            return new CloseBehavior();
+        }
+    }
+
+    private static void SaveCloseBehavior(string mode)
+    {
+        try
+        {
+            Directory.CreateDirectory(AppPaths.Root);
+            File.WriteAllText(
+                CloseBehaviorPath,
+                JsonSerializer.Serialize(new CloseBehavior { Mode = mode, Remember = true }));
+        }
+        catch (Exception ex)
+        {
+            AppPaths.Log("Saving close behavior failed: " + ex.Message);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && _tray != null)
+        {
+            _tray.Visible = false;
+            _tray.Dispose();
+            _tray = null;
+        }
+        base.Dispose(disposing);
     }
 
     [DllImport("dwmapi.dll")]

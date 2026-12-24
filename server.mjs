@@ -1,7 +1,10 @@
+// Copyright (C) 2026 Tatsukini
 import http from 'node:http';
+import dns from 'node:dns/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, statfs, readdir, rename } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn, exec } from 'node:child_process';
@@ -28,10 +31,31 @@ const MIME = {
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.map': 'application/json',
+  '.neon': 'application/zip',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.flac': 'audio/flac',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/opus',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.wma': 'audio/x-ms-wma',
+  '.aif': 'audio/aiff',
+  '.aiff': 'audio/aiff',
 };
 
 const EMPTY_FFMPEG = { ok: false, version: '', encoders: [], hwVendors: [], codecs: [], audioCodecs: [] };
 let ffmpegCache = null;
+
+async function freeSpaceBytes(target = ROOT) {
+  try {
+    const info = await statfs(target);
+    return Math.max(0, Number(info.bavail) * Number(info.bsize));
+  } catch {
+    return -1;
+  }
+}
 
 function listEncoders() {
   return new Promise((resolve) => {
@@ -286,6 +310,132 @@ function safeName(value, fallback = 'neon-scope') {
     .replace(/\s+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80) || fallback;
+}
+
+const ARCHIVE_EXTS = new Set(['.neon']);
+const AUDIO_EXTS = new Set(['.mp3', '.wav', '.flac', '.ogg', '.oga', '.opus', '.m4a', '.aac', '.wma', '.aif', '.aiff']);
+const AUTOSAVE_DIR = path.join(ROOT, 'Autosave');
+const AUTOSAVE_FILE = path.join(AUTOSAVE_DIR, 'autosave.NEON');
+
+async function handleAutosave(req, res) {
+  if (req.method === 'GET') {
+    try {
+      const info = await stat(AUTOSAVE_FILE);
+      res.writeHead(200, {
+        'Content-Type': 'application/zip',
+        'Content-Length': info.size,
+        'X-File-Name': 'autosave.NEON',
+        'Cache-Control': 'no-store',
+      });
+      createReadStream(AUTOSAVE_FILE).pipe(res);
+    } catch {
+      sendJson(res, 404, { error: 'not found' });
+    }
+    return;
+  }
+  if (req.method === 'DELETE') {
+    await rm(AUTOSAVE_FILE, { force: true });
+    sendJson(res, 200, { ok: true });
+    return;
+  }
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { error: 'Method not allowed' });
+    return;
+  }
+  await mkdir(AUTOSAVE_DIR, { recursive: true });
+  const temp = `${AUTOSAVE_FILE}.tmp`;
+  await pipeline(req, createWriteStream(temp));
+  await rm(AUTOSAVE_FILE, { force: true });
+  await rename(temp, AUTOSAVE_FILE);
+  sendJson(res, 200, { ok: true, path: AUTOSAVE_FILE });
+}
+
+async function handleListSaves(req, res) {
+  if (req.method !== 'GET') {
+    sendJson(res, 405, { error: 'Method not allowed' });
+    return;
+  }
+  const params = new URL(req.url, 'http://localhost').searchParams;
+  const folder = (params.get('folder') || '').trim() || path.join(ROOT, 'Saves');
+  let files = [];
+  try {
+    files = (await readdir(folder)).filter((name) => /\.neon$/i.test(name));
+  } catch { /* folder may not exist yet */ }
+  sendJson(res, 200, { ok: true, files });
+}
+
+async function handleSaveArchive(req, res) {
+  if (req.method !== 'POST') {
+    sendJson(res, 405, { error: 'Method not allowed' });
+    return;
+  }
+  const params = new URL(req.url, 'http://localhost').searchParams;
+  const folder = (params.get('folder') || '').trim() || path.join(ROOT, 'Saves');
+  const filename = safeName(path.basename(params.get('filename') || 'neon-scope.NEON'));
+  await mkdir(folder, { recursive: true });
+  const target = path.join(folder, filename);
+  const temp = `${target}.tmp`;
+  await pipeline(req, createWriteStream(temp));
+  await rm(target, { force: true });
+  await rename(temp, target);
+  sendJson(res, 200, { ok: true, path: target });
+}
+
+function recentSourceFolders(folder) {
+  const list = [];
+  if (typeof folder === 'string' && folder.trim()) list.push(folder.trim());
+  list.push(path.join(ROOT, 'Saves'));
+  const home = os.homedir();
+  if (home) {
+    list.push(path.join(home, 'Desktop'));
+    list.push(path.join(home, 'Music'));
+    list.push(path.join(home, 'Downloads'));
+  }
+  const seen = new Set();
+  return list.filter((dir) => {
+    const key = path.resolve(dir).toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function findNewestFile(dirs, exts, depth = 1) {
+  let best = null;
+  const visit = async (dir, remaining) => {
+    let entries;
+    try { entries = await readdir(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (remaining > 0 && !entry.name.startsWith('.')) await visit(full, remaining - 1);
+        continue;
+      }
+      if (!exts.has(path.extname(entry.name).toLowerCase())) continue;
+      try {
+        const info = await stat(full);
+        if (!info.isFile() || info.size < 1024) continue;
+        if (!best || info.mtimeMs > best.mtimeMs) best = { path: full, size: info.size, mtimeMs: info.mtimeMs };
+      } catch { /* unreadable, skip */ }
+    }
+  };
+  for (const dir of dirs) await visit(dir, depth);
+  return best;
+}
+
+async function handleRecentFile(req, res, kind) {
+  const folder = new URL(req.url, 'http://localhost').searchParams.get('folder') || '';
+  const exts = kind === 'archive' ? ARCHIVE_EXTS : AUDIO_EXTS;
+  const found = await findNewestFile(recentSourceFolders(folder), exts);
+  if (!found) return sendJson(res, 404, { error: 'not found' });
+  const ext = path.extname(found.path).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Length': found.size,
+    'X-File-Name': encodeURIComponent(path.basename(found.path)),
+    'Cache-Control': 'no-store',
+  });
+  createReadStream(found.path).pipe(res);
 }
 
 const audioSources = new Map();
@@ -560,9 +710,160 @@ async function handleStatic(req, res) {
   }
 }
 
+const NET_PROXY_MAX_BODY = 256 * 1024;
+const NET_PROXY_MAX_RESPONSE = 5 * 1024 * 1024;
+
+function readRequestJson(req, limit = NET_PROXY_MAX_BODY) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error('请求体过大'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+      catch { reject(new Error('请求体必须是 JSON')); }
+    });
+    req.on('error', reject);
+  });
+}
+
+function isPrivateIPv4(ip) {
+  const parts = ip.split('.').map(Number);
+  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts;
+  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+function isPrivateAddress(address) {
+  const ip = String(address || '').replace(/^\[|\]$/g, '').toLowerCase();
+  if (!ip) return true;
+  if (ip.includes(':')) {
+    if (ip === '::1' || ip === '::') return true;
+    if (ip.startsWith('fe80') || ip.startsWith('fc') || ip.startsWith('fd')) return true;
+    const mapped = ip.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+    if (mapped) return isPrivateIPv4(mapped[1]);
+    return false;
+  }
+  return isPrivateIPv4(ip);
+}
+
+async function assertPublicUrl(raw) {
+  let url;
+  try { url = new URL(String(raw)); } catch { throw new Error('URL 无效'); }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('只允许 http(s) URL');
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  if (!host) throw new Error('URL 缺少主机名');
+  const lower = host.toLowerCase();
+  if (lower === 'localhost' || lower.endsWith('.localhost') || lower.endsWith('.local') || lower.endsWith('.internal')) {
+    throw new Error('不允许访问本机或内网地址');
+  }
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    if (isPrivateIPv4(host)) throw new Error('不允许访问内网地址');
+    return url;
+  }
+  if (host.includes(':')) {
+    if (isPrivateAddress(host)) throw new Error('不允许访问内网地址');
+    return url;
+  }
+  const addresses = await dns.lookup(host, { all: true }).catch(() => []);
+  if (!addresses.length) throw new Error('域名解析失败');
+  if (addresses.some((item) => isPrivateAddress(item.address))) throw new Error('不允许访问内网地址');
+  return url;
+}
+
+const HOP_HEADERS = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'keep-alive', 'upgrade', 'proxy-connection', 'accept-encoding']);
+
+async function handleNetProxy(req, res) {
+  if (req.method !== 'POST') { sendJson(res, 405, { error: 'Method not allowed' }); return; }
+  let payload;
+  try { payload = await readRequestJson(req); }
+  catch (err) { sendJson(res, 400, { error: err.message }); return; }
+  const timeoutMs = Math.min(60000, Math.max(1000, Number(payload.timeoutMs) || 15000));
+  const method = String(payload.method || 'GET').toUpperCase();
+  if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    sendJson(res, 400, { error: '不支持的请求方法' });
+    return;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let target = await assertPublicUrl(payload.url);
+    let response = null;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const headers = {};
+      for (const [key, value] of Object.entries(payload.headers || {})) {
+        if (!key || HOP_HEADERS.has(String(key).toLowerCase())) continue;
+        headers[String(key)] = String(value);
+      }
+      const init = { method, headers, redirect: 'manual', signal: controller.signal };
+      if (!['GET', 'HEAD'].includes(method) && typeof payload.body === 'string') init.body = payload.body;
+      response = await fetch(target, init);
+      if (![301, 302, 303, 307, 308].includes(response.status)) break;
+      const location = response.headers.get('location');
+      if (!location || !['GET', 'HEAD'].includes(method)) break;
+      target = await assertPublicUrl(new URL(location, target).href);
+    }
+    const lengthHeader = Number(response.headers.get('content-length') || 0);
+    if (lengthHeader > NET_PROXY_MAX_RESPONSE) throw new Error('响应过大');
+    const reader = response.body?.getReader();
+    let total = 0;
+    const chunks = [];
+    if (reader) {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > NET_PROXY_MAX_RESPONSE) {
+          controller.abort();
+          throw new Error('响应过大');
+        }
+        chunks.push(Buffer.from(value));
+      }
+    }
+    const buffer = Buffer.concat(chunks);
+    const contentType = response.headers.get('content-type') || '';
+    const isText = /^(text\/|application\/(json|xml|javascript|x-www-form-urlencoded)|image\/svg)/i.test(contentType);
+    const outHeaders = {};
+    for (const name of ['content-type', 'cache-control', 'etag', 'last-modified']) {
+      const value = response.headers.get(name);
+      if (value) outHeaders[name] = value;
+    }
+    sendJson(res, 200, {
+      status: response.status,
+      statusText: response.statusText || '',
+      headers: outHeaders,
+      ...(payload.binary || !isText
+        ? { base64: buffer.toString('base64') }
+        : { text: buffer.toString('utf8') }),
+    });
+  } catch (err) {
+    sendJson(res, 502, { error: `代理请求失败：${err?.message || err}` });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const server = http.createServer((req, res) => {
+  if (req.url?.startsWith('/api/net-proxy')) {
+    handleNetProxy(req, res).catch((err) => {
+      if (!res.headersSent) sendJson(res, 500, { error: err?.message || '代理异常' });
+    });
+    return;
+  }
   if (req.url?.startsWith('/api/health')) {
-    getFfmpegInfo().then((info) => sendJson(res, 200, {
+    getFfmpegInfo().then(async (info) => sendJson(res, 200, {
       ffmpeg: info.ok,
       version: info.version,
       platform: process.platform,
@@ -570,7 +871,37 @@ const server = http.createServer((req, res) => {
       audioCodecs: info.audioCodecs || [],
       encoders: info.encoders || [],
       hwVendors: info.hwVendors || [],
+      tempFreeBytes: await freeSpaceBytes(ROOT),
     }));
+    return;
+  }
+  if (req.url?.startsWith('/api/autosave')) {
+    handleAutosave(req, res).catch((err) => {
+      console.error(err);
+      if (!res.headersSent) sendJson(res, 500, { ok: false, message: err?.message || '自动存档失败' });
+    });
+    return;
+  }
+  if (req.url?.startsWith('/api/saves')) {
+    handleListSaves(req, res).catch((err) => {
+      console.error(err);
+      if (!res.headersSent) sendJson(res, 500, { ok: false, files: [], message: err?.message || '读取存档目录失败' });
+    });
+    return;
+  }
+  if (req.url?.startsWith('/api/save-archive')) {
+    handleSaveArchive(req, res).catch((err) => {
+      console.error(err);
+      if (!res.headersSent) sendJson(res, 500, { ok: false, message: err?.message || '存档保存失败' });
+    });
+    return;
+  }
+  if (req.url?.startsWith('/api/last-archive') || req.url?.startsWith('/api/recent-audio')) {
+    const kind = req.url.startsWith('/api/last-archive') ? 'archive' : 'audio';
+    handleRecentFile(req, res, kind).catch((err) => {
+      console.error(err);
+      if (!res.headersSent) sendJson(res, 500, { error: err?.message || '读取最近文件失败' });
+    });
     return;
   }
   if (req.url?.startsWith('/api/convert/cancel')) {

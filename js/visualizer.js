@@ -1,6 +1,8 @@
-import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, automationValueAt, resolveThemeColors } from './core.js';
+// Copyright (C) 2026 Tatsukini
+import { STAGE_W, STAGE_H, clamp, formatTC, formatShortTime, mixHex, withAlpha, automationValueAt, resolveThemeColors, hexAlpha, isHexColor, MODULE_DEFS } from './core.js';
 import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
+import { resolveTimeSignature } from './music.js';
 
 const GUIDE_THRESHOLD = 10;
 const GRID = 8;
@@ -40,7 +42,6 @@ export class Visualizer {
     this._previewH = 720;
     this._previewTimer = 0;
     this._lastDrawTs = 0;
-    this._qualityAccum = 0;
     this.drag = null;
     this._guideTimer = 0;
     this._particles = Array.from({ length: 46 }, (_, i) => ({
@@ -66,7 +67,6 @@ export class Visualizer {
     this.running = true;
     this.lastTs = 0;
     this._lastDrawTs = 0;
-    this._qualityAccum = 0;
     this._scheduleNext();
   }
 
@@ -102,8 +102,7 @@ export class Visualizer {
   _applyPreviewResolution() {
     const rect = this.stage.getBoundingClientRect();
     const dpr = Math.min(1.5, window.devicePixelRatio || 1);
-    const quality = clamp(Number(this.state.settings.previewScale) || 100, 50, 120) / 100;
-    const width = clamp(Math.round(rect.width * dpr * quality), 640, 1920);
+    const width = clamp(Math.round(rect.width * dpr), 640, 1920);
     const height = Math.round(width * 9 / 16);
     if (this.canvas.width !== width || this.canvas.height !== height) {
       this.canvas.width = width;
@@ -186,6 +185,8 @@ export class Visualizer {
           <span class="handle sw"></span><span class="handle se"></span>
           <div class="resize-hint"></div>`;
         el.addEventListener('pointerdown', (e) => this._beginDrag(e, mod.id, el));
+        el.addEventListener('pointerenter', (e) => this._emitModulePointer(mod.id, 'enter', e));
+        el.addEventListener('pointerleave', (e) => this._emitModulePointer(mod.id, 'leave', e));
         this.overlay.appendChild(el);
       }
       el.dataset.label = (mod.title || mod.type).toUpperCase();
@@ -226,6 +227,7 @@ export class Visualizer {
     e.preventDefault();
     e.stopPropagation();
     this.select(id);
+    this._emitModulePointer(id, 'down', e);
     const handle = e.target.closest('.handle');
     const mode = handle ? Array.from(handle.classList).find((c) => ['nw', 'ne', 'sw', 'se'].includes(c)) || 'move' : 'move';
     const rect = this.stage.getBoundingClientRect();
@@ -251,6 +253,7 @@ export class Visualizer {
       const moved = this.drag.moved;
       this.drag = null;
       this._hideGuides();
+      this._emitModulePointer(id, 'up', ev);
       if (moved) this.callbacks.onLayoutCommit?.(mod);
     };
     el.addEventListener('pointermove', move);
@@ -290,7 +293,28 @@ export class Visualizer {
       this._applyResize(mod, geom);
     }
     this.updateModuleElement(mod);
+    this._emitModulePointer(mod.id, 'move', e);
     this.callbacks.onGeometry?.(mod);
+  }
+
+  _emitModulePointer(id, type, e) {
+    if (this.exportMode || !e) return;
+    const mod = this.state.modules.find((m) => m.id === id);
+    const def = mod ? MODULE_DEFS[mod.type] : null;
+    if (!def?.plugin || typeof def.onPointer !== 'function') return;
+    const rect = this.stage.getBoundingClientRect();
+    const sx = rect.width > 0 ? (e.clientX - rect.left) / rect.width * STAGE_W : 0;
+    const sy = rect.height > 0 ? (e.clientY - rect.top) / rect.height * STAGE_H : 0;
+    try {
+      def.onPointer(mod, {
+        type, x: sx - mod.x, y: sy - mod.y, stageX: sx, stageY: sy,
+        button: e.button, buttons: e.buttons,
+        shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey,
+        originalEvent: e,
+      });
+    } catch (err) {
+      console.warn(`[NEON//SCOPE] Module pointer handler failed (${mod.type}):`, err);
+    }
   }
 
   _resizeGeometry(mode, dx, dy, d) {
@@ -304,13 +328,26 @@ export class Visualizer {
 
   _applyResize(mod, g) {
     let x = g.x, y = g.y, w = g.w, h = g.h;
-    if (w < MIN_W) {
-      if (g.x !== mod.x) x = mod.x + mod.w - MIN_W;
-      w = MIN_W;
+    const def = MODULE_DEFS[mod.type] || {};
+    const minW = Math.max(MIN_W, Number(def.minW) || 0);
+    const minH = Math.max(MIN_H, Number(def.minH) || 0);
+    const maxW = Math.min(STAGE_W, Number(def.maxW) || STAGE_W);
+    const maxH = Math.min(STAGE_H, Number(def.maxH) || STAGE_H);
+    if (w < minW) {
+      if (g.x !== mod.x) x = mod.x + mod.w - minW;
+      w = minW;
     }
-    if (h < MIN_H) {
-      if (g.y !== mod.y) y = mod.y + mod.h - MIN_H;
-      h = MIN_H;
+    if (h < minH) {
+      if (g.y !== mod.y) y = mod.y + mod.h - minH;
+      h = minH;
+    }
+    if (w > maxW) {
+      if (g.x !== mod.x) x = mod.x + mod.w - maxW;
+      w = maxW;
+    }
+    if (h > maxH) {
+      if (g.y !== mod.y) y = mod.y + mod.h - maxH;
+      h = maxH;
     }
     x = clamp(x, 0, STAGE_W - w);
     y = clamp(y, 0, STAGE_H - h);
@@ -430,15 +467,12 @@ export class Visualizer {
 
   _canvasAccent() {
     const s = this.state.settings;
-    const alpha = s.accentAlpha == null ? 1 : s.accentAlpha;
-    return alpha >= 0.999 ? s.accent : mixHex(s.accent, '#060309', 1 - alpha);
+    return withAlpha(s.accent, s.accentAlpha == null ? 1 : s.accentAlpha);
   }
 
   _moduleAccent(mod) {
-    const s = this.state.settings;
     if (!mod.color) return this._canvasAccent();
-    const alpha = mod.colorAlpha == null ? 1 : mod.colorAlpha;
-    return alpha >= 0.999 ? mod.color : mixHex(mod.color, '#060309', 1 - alpha);
+    return withAlpha(mod.color, mod.colorAlpha == null ? 1 : mod.colorAlpha);
   }
 
   applyBackgroundSettings() {
@@ -527,23 +561,6 @@ export class Visualizer {
     this.callbacks.onTick?.(frame, this.fps, dt);
     const drawMs = performance.now() - drawStarted;
     this.frameMs = this.frameMs ? this.frameMs * 0.88 + drawMs * 0.12 : drawMs;
-    if (!this.exportMode && this.state.settings.dynamicResolution !== false) {
-      this._qualityAccum += dt;
-      if (this._qualityAccum >= 1.8) {
-        this._qualityAccum = 0;
-        const targetFps = Math.max(10, Number(this.state.settings.previewFps) || 60);
-        const targetMs = 1000 / targetFps;
-        const current = clamp(Number(this.state.settings.previewScale) || 100, 50, 120);
-        let next = current;
-        if (this.frameMs > targetMs * 1.22 && current > 50) next = Math.max(50, current - 5);
-        else if (this.frameMs < targetMs * 0.62 && current < 100) next = Math.min(100, current + 5);
-        if (next !== current) {
-          this.state.settings.previewScale = next;
-          this._applyPreviewResolution();
-          this.callbacks.onPreviewScale?.(next);
-        }
-      }
-    }
     this._scheduleNext();
   }
 
@@ -610,11 +627,16 @@ export class Visualizer {
     const sorted = this.state.modules.filter((m) => !m.hidden);
     const renderArchitecture = s.renderArchitecture || 'adaptive';
     const computeArchitecture = s.computeArchitecture || 'deferred';
-    const layered = renderArchitecture !== 'direct' && computeArchitecture !== 'main';
+    const layered = !this.exportMode && renderArchitecture !== 'direct' && computeArchitecture !== 'main';
     this.layerFrame++;
     for (const mod of sorted) {
-      if (layered) this._drawModuleLayered(ctx, mod, this._moduleAccent(mod), frame, palette, renderArchitecture, computeArchitecture);
-      else this._drawModuleSafe(ctx, mod, this._moduleAccent(mod), frame, palette);
+      try {
+        const accent = this._moduleAccent(mod);
+        if (layered) this._drawModuleLayered(ctx, mod, accent, frame, palette, renderArchitecture, computeArchitecture);
+        else this._drawModuleSafe(ctx, mod, accent, frame, palette);
+      } catch (err) {
+        this._reportModuleError(mod, err);
+      }
     }
     this._drawOverlayEffects(ctx, w, h, frame, s);
     this._drawInfoCard(ctx, w, h);
@@ -692,9 +714,9 @@ export class Visualizer {
     const engine = this.engine || {};
     const basic = (this.state.modules || []).find((mod) => mod.type === 'basicInfo');
     const opt = basic?.options || {};
-    const primaryColor = /^#[0-9a-fA-F]{6}$/.test(opt.primaryColor || '') ? opt.primaryColor : '#111a3b';
-    const secondaryColor = /^#[0-9a-fA-F]{6}$/.test(opt.secondaryColor || '') ? opt.secondaryColor : 'rgba(25,28,60,.5)';
-    const cardBg = /^#[0-9a-fA-F]{6}$/.test(opt.cardBg || '') ? opt.cardBg : '#eeebf4';
+    const primaryColor = isHexColor(opt.primaryColor) ? opt.primaryColor : '#111a3b';
+    const secondaryColor = isHexColor(opt.secondaryColor) ? opt.secondaryColor : 'rgba(25,28,60,.5)';
+    const cardBg = isHexColor(opt.cardBg) ? opt.cardBg : '#eeebf4';
     const accent = this.state.settings.accent || '#ff4f8b';
     const title = info.title || engine.track?.name || 'Untitled signal';
     const composer = info.composer || info.artist || engine.track?.artist || 'Unknown source';
@@ -830,10 +852,11 @@ export class Visualizer {
         continue;
       }
       if (cue.type === 'flash') {
-        const rgb = hexToRgbSafe(/^#[0-9a-fA-F]{6}$/.test(cue.value) ? cue.value : '#ffffff');
+        const color = isHexColor(cue.value) ? cue.value : '#ffffff';
+        const rgb = hexToRgbSafe(color);
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        ctx.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha * 0.38})`;
+        ctx.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha * 0.38 * hexAlpha(color)})`;
         ctx.fillRect(0, 0, w, h);
         ctx.restore();
       } else if (cue.type === 'color') {
@@ -842,9 +865,9 @@ export class Visualizer {
       } else if (cue.type === 'tint') {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        const color = cue.value || this.state.settings.accent;
-        const rgb = hexToRgbSafe(/^#[0-9a-fA-F]{6}$/.test(color) ? color : this.state.settings.accent);
-        ctx.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha * 0.20})`;
+        const color = isHexColor(cue.value) ? cue.value : this.state.settings.accent;
+        const rgb = hexToRgbSafe(color);
+        ctx.fillStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${alpha * 0.20 * hexAlpha(color)})`;
         ctx.fillRect(0, 0, w, h);
         ctx.restore();
       } else if (cue.type === 'fade') {
@@ -1089,11 +1112,13 @@ export class Visualizer {
     }
   }
 
+  invalidateModule(id) {
+    this.moduleKeys.delete(id);
+  }
+
   _moduleCacheKey(mod, color, palette) {
     return [
-      mod.x, mod.y, mod.w, mod.h, mod.title || '', mod.color || '', mod.colorAlpha ?? 1, mod.opacity ?? 1,
-      JSON.stringify(mod.options || {}), JSON.stringify(this.state.info || {}),
-      this.engine.track?.name || '', this.engine.duration || 0,
+      mod.type, mod.x, mod.y, mod.w, mod.h, mod.title || '', mod.color || '', mod.colorAlpha ?? 1, mod.opacity ?? 1,
       palette.bg, palette.window, palette.text, palette.chart,
     ].join('|');
   }
@@ -1105,7 +1130,11 @@ export class Visualizer {
       this._drawModuleSafe(ctx, mod, color, frame, palette);
       return;
     }
-    const key = this._moduleCacheKey(mod, color, palette);
+    const key = [
+      this._moduleCacheKey(mod, color, palette),
+      JSON.stringify(mod.options || {}), JSON.stringify(this.state.info || {}),
+      this.engine.track?.name || '', this.engine.duration || 0,
+    ].join('|');
     const width = Math.max(1, Math.round(mod.w));
     const height = Math.max(1, Math.round(mod.h));
     let layer = this.moduleLayers.get(mod.id);
@@ -1132,7 +1161,15 @@ export class Visualizer {
     ctx.drawImage(layer, mod.x, mod.y, mod.w, mod.h);
   }
 
-  _drawModuleSafe(ctx, mod, color, frame, palette) {
+  _reportModuleError(mod, err) {
+    if (!this.moduleErrorLog) this.moduleErrorLog = new Set();
+    const key = `${mod.id}:${mod.type}`;
+    if (this.moduleErrorLog.has(key)) return;
+    this.moduleErrorLog.add(key);
+    console.error('[NEON//SCOPE] Module render failure:', mod.type, err);
+  }
+
+  _drawModuleSafe(ctx, mod, color, frame, palette, cardBody = null) {
     try {
       drawVisualModule(ctx, mod, color, {
         frame,
@@ -1142,11 +1179,16 @@ export class Visualizer {
         midi: this.state.midi,
         midiMerged: this.state.midiMerged,
         midiLayers: this.state.midiLayers,
+        modules: this.state.modules,
+        drumBoard: this.state.drumBoard,
+        timeSignature: resolveTimeSignature(this.state.info, this.state.midiMerged || this.state.midi),
         info: this.state.info,
         palette,
+        cardBody,
+        invalidate: () => this.invalidateModule(mod.id),
       });
     } catch (err) {
-      console.error('[NEON//SCOPE] Module render failure:', mod.type, err);
+      this._reportModuleError(mod, err);
     }
   }
 

@@ -1,9 +1,10 @@
-export const APP_VERSION = '0.1.3';
-export const APP_CHANNEL = 'Alpha_Stable';
-export const APP_BUILD = '1110_alpha_GPLver_hotfix1';
-export const APP_CHANNEL_KIND = 'stable';
-export const APP_VERSION_TAG = `V${APP_VERSION}_${APP_BUILD}`;
-export const APP_RELEASE_REPO = 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization';
+// Copyright (C) 2026 Tatsukini
+export const APP_VERSION = '0.1.4';
+export const APP_CHANNEL = 'Alpha_Canary';
+export const APP_BUILD = '1117_5';
+export const APP_CHANNEL_KIND = 'canary';
+export const APP_VERSION_TAG = `V${APP_VERSION}_${APP_CHANNEL}_${APP_BUILD}`;
+export const APP_RELEASE_REPO = 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary';
 
 export const STAGE_W = 1920;
 export const STAGE_H = 1080;
@@ -100,6 +101,34 @@ export const MODULE_DEFS = {
     about: '所有导入 MIDI 的轨道都强制合并进同一个 3D 纵深场景；轨道列表顺序决定前后，音符近大远小、近快远慢。',
     w: 760, h: 420, category: 'MIDI',
   },
+  midiOC: {
+    name: 'MIDI 增减',
+    code: 'MIDI O/C',
+    glyph: '±',
+    about: '以字符逐轨显示 MIDI 的出现与消失：音符出现时显示增加 (+)，识别范围内仍有后续音符时显示保持，音符结束且范围内无后续音符时显示减少 (−)；文字随模块移动，默认只有字符、无面板背景。',
+    w: 640, h: 260, category: 'MIDI',
+  },
+  flPlaylist: {
+    name: 'FL 播放流',
+    code: 'FL PLAYLIST',
+    glyph: '≣',
+    about: '按 MIDI 推算每条轨道在哪些小节有音符，用色块铺出整首编排；不画具体音符。轨道颜色沿用 MIDI 总线的设置，纵向放不下时自动收缩并显示剩余轨道数。',
+    w: 900, h: 300, category: 'MIDI',
+  },
+  harmony: {
+    name: '和弦显示',
+    code: 'HARMONY',
+    glyph: '♪',
+    about: '从指定 MIDI 轨道推算当前和弦与下一个和弦，配键盘高亮与和弦进行；调性可在基础信息或本模块设置中填写，留空时自动推断。',
+    w: 480, h: 360, category: 'MIDI',
+  },
+  drumStep: {
+    name: '鼓组步进',
+    code: 'DRUM STEP',
+    glyph: '▩',
+    about: '按「鼓组步进」板块里定义的鼓轨显示当前小节的步进点阵与播放头；默认隐藏，轨道可在板块中增删，上限 7 条。',
+    w: 560, h: 300, category: 'RHYTHM',
+  },
   peakSlope: {
     name: '峰值倾斜',
     code: 'PEAK SLOPE SHARP',
@@ -161,7 +190,8 @@ export const MODULE_DEFS = {
 export const MODULE_ORDER = [
   'levels', 'loudness', 'dial', 'scope', 'lissajous', 'spectrum',
   'phase', 'rhythm', 'dynamics', 'spectrogram', 'stereometer',
-  'waveform', 'pianoRoll', 'peakSlope', 'stereoField',
+  'waveform', 'pianoRoll', 'midiOC', 'flPlaylist', 'harmony', 'drumStep',
+  'peakSlope', 'stereoField',
   'bandRings', 'peakSpectrum', 'beatPulse', 'circularScope', 'chladni', 'basicInfo',
 ];
 
@@ -180,6 +210,12 @@ export function smoothstep(a, b, x) {
 }
 export function sigmoid(x) { return 1 / (1 + Math.exp(-x)); }
 export function deg(rad) { return rad * 180 / Math.PI; }
+
+export const SCHEME_COLORS = ['#FF4F8B', '#37D8FF', '#FFB454', '#A67CFF'];
+
+export function isHexColor(value) {
+  return /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(String(value || '').trim());
+}
 
 export function hexToRgb(hex) {
   const s = String(hex || '').replace('#', '').trim();
@@ -200,21 +236,38 @@ export function rgbToHex(r, g, b) {
   return `#${h(r)}${h(g)}${h(b)}`.toUpperCase();
 }
 
+/** Alpha stored in the optional 4th byte of #RRGGBBAA; 1 for plain hex. */
+export function hexAlpha(hex) {
+  const s = String(hex || '').replace('#', '').trim();
+  if (s.length !== 8) return 1;
+  const a = parseInt(s.slice(6, 8), 16);
+  return Number.isFinite(a) ? a / 255 : 1;
+}
+
+export function withAlpha(hex, alpha = 1) {
+  const a = clamp(Number(alpha), 0, 1);
+  const base = String(hex || '').replace('#', '').trim();
+  const rgb = base.length === 3 ? base.split('').map((c) => c + c).join('') : base.slice(0, 6);
+  if (a >= 0.9995) return `#${rgb.toUpperCase()}`;
+  return `#${rgb.toUpperCase()}${Math.round(a * 255).toString(16).padStart(2, '0').toUpperCase()}`;
+}
+
 export function rgba(hex, a = 1) {
   const { r, g, b } = hexToRgb(hex);
-  return `rgba(${r},${g},${b},${a})`;
+  return `rgba(${r},${g},${b},${a * hexAlpha(hex)})`;
 }
 
 export function mixHex(a, b, t) {
   const A = hexToRgb(a), B = hexToRgb(b);
-  return rgbToHex(lerp(A.r, B.r, t), lerp(A.g, B.g, t), lerp(A.b, B.b, t));
+  const mixed = rgbToHex(lerp(A.r, B.r, t), lerp(A.g, B.g, t), lerp(A.b, B.b, t));
+  return withAlpha(mixed, lerp(hexAlpha(a), hexAlpha(b), t));
 }
 
 export function resolveThemeColors(settings = {}) {
-  const bg = /^#[0-9a-fA-F]{6}$/.test(settings.themeBg || '') ? settings.themeBg : '#07050a';
-  const windowColor = /^#[0-9a-fA-F]{6}$/.test(settings.themeWindow || '') ? settings.themeWindow : '#171020';
-  const text = /^#[0-9a-fA-F]{6}$/.test(settings.themeText || '') ? settings.themeText : '#f7eef3';
-  const chartBase = /^#[0-9a-fA-F]{6}$/.test(settings.themeChart || '') ? settings.themeChart : '#ff4f8b';
+  const bg = isHexColor(settings.themeBg) ? settings.themeBg : '#07050a';
+  const windowColor = isHexColor(settings.themeWindow) ? settings.themeWindow : '#171020';
+  const text = isHexColor(settings.themeText) ? settings.themeText : '#f7eef3';
+  const chartBase = isHexColor(settings.themeChart) ? settings.themeChart : '#ff4f8b';
   const follow = settings.themeChartFollow || 'custom';
   const chart = follow === 'bg' ? bg : follow === 'primary' ? windowColor : follow === 'accent' ? text : chartBase;
   return { bg, window: windowColor, text, chart };
@@ -306,11 +359,11 @@ export function automationValueAt(keys, relativeTime, fallback, kind = 'number')
 }
 
 export function lighten(hex, amount = 0.2) {
-  return mixHex(hex, '#ffffff', amount);
+  return withAlpha(mixHex(hex, '#ffffff', amount), hexAlpha(hex));
 }
 
 export function darken(hex, amount = 0.2) {
-  return mixHex(hex, '#000000', amount);
+  return withAlpha(mixHex(hex, '#000000', amount), hexAlpha(hex));
 }
 
 export function rgbString(rgb, a = 1) {
@@ -501,11 +554,9 @@ export const DEFAULT_SETTINGS = {
   previewFps: 60,
   previewVsync: true,
   fftSize: 8192,
-  previewScale: 100,
   hardwareAuto: true,
   renderArchitecture: 'adaptive',
   computeArchitecture: 'deferred',
-  dynamicResolution: true,
   cpuBudget: 100,
   gpuBudget: 100,
   memBudget: 80,
@@ -533,11 +584,15 @@ export const DEFAULT_SETTINGS = {
   smoothing: 78,
   watermark: true,
   scanlines: true,
+  sfx: true,
+  sfxVolume: 55,
   snap: true,
   editing: true,
   autoSave: true,
+  autoSaveInterval: 360,
+  restoreAutosave: false,
   autoUpdate: false,
-  updateChannel: 'stable',
+  updateChannel: 'canary',
   volume: 78,
   loop: false,
   preset: 'studio',
@@ -558,8 +613,13 @@ export function normalizeHexInput(value, fallback = '#FF4F8B') {
   let s = String(value || '').trim();
   if (!s.startsWith('#')) s = '#' + s;
   if (/^#[0-9a-fA-F]{3}$/.test(s)) s = '#' + s.slice(1).split('').map((c) => c + c).join('');
-  if (!/^#[0-9a-fA-F]{6}$/.test(s)) return fallback;
-  return s.toUpperCase();
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+  if (/^#[0-9a-fA-F]{8}$/.test(s)) {
+    const base = s.slice(0, 7).toUpperCase();
+    const alpha = s.slice(7).toUpperCase();
+    return alpha === 'FF' ? base : `${base}${alpha}`;
+  }
+  return fallback;
 }
 
 export function getTypeActive(modules, type) {

@@ -145,6 +145,8 @@
               <label>流派<input id="infoGenre" type="text" placeholder="Genre" maxlength="40" /></label>
               <label>BPM<input id="infoBpm" type="number" min="0" max="300" step="0.1" placeholder="BPM" /></label>
               <label>曲序<input id="infoTrackNo" type="text" placeholder="01" maxlength="12" /></label>
+              <label>拍号<input id="infoTimeSig" type="text" placeholder="4/4" maxlength="8" title="如 3/4、6/8、7/8；留空时跟随 MIDI 推算，影响所有节拍相关模块" /></label>
+              <label>调性<input id="infoKey" type="text" placeholder="自动推断" maxlength="24" title="如 F# minor、Bb major；留空时由和弦模块自动推断" /></label>
             </div>
             <div class="meta-cover-row">
               <div class="meta-cover-preview" id="infoCoverPreview"><span>COVER</span></div>
@@ -194,6 +196,18 @@
               <span>多层可视化</span>
             </div>
             <div class="midi-bus-list" id="midiBusList"></div>
+          </section>
+
+          <section class="panel-section extra-panel subpanel-hidden" id="drumBoardPanel">
+            <div class="section-head"><span>鼓组步进</span><em>STEP SEQUENCER <b id="drumBoardCount">0 / 7</b></em></div>
+            <p class="section-help">步进器按当前拍号铺出 1/16 步进：点击或拖动格子添加 / 移除鼓点，右键清空单格。鼓轨上限 7 条；添加鼓组步进模块时会自动从 MIDI 识别轨道并填充当前小节。</p>
+            <div class="midi-bus-toolbar">
+              <button class="mini-action" id="drumBoardAddBtn">＋ 添加鼓轨</button>
+              <button class="mini-action" id="drumBoardAutoBtn">从 MIDI 识别</button>
+              <button class="mini-action" id="drumBoardSampleBtn">采样本节</button>
+              <button class="mini-action" id="drumBoardClearBtn">清空</button>
+            </div>
+            <div class="drum-board-list" id="drumBoardList"></div>
           </section>
 
         </div>
@@ -352,8 +366,9 @@
             <div class="shortcut-list">
               <div><span>拖动</span><kbd>MOVE</kbd></div>
               <div><span>右下角拖动</span><kbd>RESIZE</kbd></div>
-              <div><span>方向键</span><kbd>NUDGE</kbd></div>
-              <div><span>Shift + 方向键</span><kbd>×10</kbd></div>
+              <div><span>Shift + ← / →</span><kbd>NUDGE 10</kbd></div>
+              <div><span>Ctrl + ← / →</span><kbd>NUDGE 1</kbd></div>
+              <div><span>↑ / ↓</span><kbd>NUDGE 1</kbd></div>
             </div>
           </div>
 
@@ -675,9 +690,11 @@
           <div><kbd>E</kbd><span>编辑模式</span></div>
           <div><kbd>F</kbd><span>专注预览</span></div>
           <div><kbd>L</kbd><span>循环</span></div>
-          <div><kbd>DEL</kbd><span>删除所选模块</span></div>
-          <div><kbd>← ↑ ↓ →</kbd><span>微调位置</span></div>
-          <div><kbd>SHIFT + 方向</kbd><span>10px 步进</span></div>
+          <div><kbd>DEL</kbd><span>删除所选动作 / 模块</span></div>
+          <div><kbd>← →</kbd><span>快退 / 快进 1 秒（长按连续）</span></div>
+          <div><kbd>↑ ↓</kbd><span>微调位置</span></div>
+          <div><kbd>SHIFT + ← →</kbd><span>10px 步进</span></div>
+          <div><kbd>CTRL + ← →</kbd><span>1px 步进</span></div>
         </div>
         <p class="help-foot">NEON//SCOPE 1.4 · 纯前端实时可视化 · 所有素材仅在本机处理，不会上传。</p>
       </div>
@@ -699,16 +716,16 @@
       </div>
       <div class="settings-layout">
         <nav class="settings-nav">
-          <button class="settings-nav-btn active" data-settings-tab="appearance"><span>01</span>外观</button>
-          <button class="settings-nav-btn" data-settings-tab="background"><span>02</span>背景</button>
-          <button class="settings-nav-btn" data-settings-tab="interface"><span>03</span>界面</button>
-          <button class="settings-nav-btn" data-settings-tab="motion"><span>04</span>动效</button>
-          <button class="settings-nav-btn" data-settings-tab="engine"><span>05</span>硬件</button>
-          <button class="settings-nav-btn" data-settings-tab="plugins"><span>06</span>插件</button>
-          <button class="settings-nav-btn" data-settings-tab="files"><span>07</span>文件</button>
-          <button class="settings-nav-btn" data-settings-tab="about"><span>08</span>关于</button>
+          <button class="settings-nav-btn active" data-settings-tab="appearance" title="外观"><span class="settings-nav-num">01</span><span class="settings-nav-label">外观</span></button>
+          <button class="settings-nav-btn" data-settings-tab="background" title="背景"><span class="settings-nav-num">02</span><span class="settings-nav-label">背景</span></button>
+          <button class="settings-nav-btn" data-settings-tab="interface" title="界面"><span class="settings-nav-num">03</span><span class="settings-nav-label">界面</span></button>
+          <button class="settings-nav-btn" data-settings-tab="motion" title="动效"><span class="settings-nav-num">04</span><span class="settings-nav-label">动效</span></button>
+          <button class="settings-nav-btn" data-settings-tab="engine" title="硬件"><span class="settings-nav-num">05</span><span class="settings-nav-label">硬件</span></button>
+          <button class="settings-nav-btn" data-settings-tab="plugins" title="插件"><span class="settings-nav-num">06</span><span class="settings-nav-label">插件</span></button>
+          <button class="settings-nav-btn" data-settings-tab="files" title="文件"><span class="settings-nav-num">07</span><span class="settings-nav-label">文件</span></button>
+          <button class="settings-nav-btn" data-settings-tab="about" title="关于"><span class="settings-nav-num">08</span><span class="settings-nav-label">关于</span></button>
           <div class="settings-nav-spacer"></div>
-          <button class="settings-nav-btn accent" id="openShortcutsBtn"><span>⌘</span>快捷键</button>
+          <button class="settings-nav-btn accent" id="openShortcutsBtn" title="快捷键"><span class="settings-nav-num">⌘</span><span class="settings-nav-label">快捷键</span></button>
         </nav>
         <div class="settings-content">
           <section class="settings-panel" data-settings-panel="appearance">
@@ -876,6 +893,14 @@
               <label class="check-row"><input type="checkbox" id="scanlineToggle" checked /><span>叠加扫描线与暗角</span></label>
               <label class="check-row"><input type="checkbox" id="autoSave" checked /><span>自动保存布局与设置</span></label>
             </div>
+            <div class="setting-block">
+              <div class="setting-block-head"><span>界面音效</span><em>SOUND FX</em></div>
+              <label class="check-row"><input type="checkbox" id="sfxToggle" checked /><span>启用点击、提示与存档音效</span></label>
+              <div class="field-row">
+                <label class="field-label">音效音量 <output id="sfxVolumeOut">55%</output></label>
+                <input id="sfxVolume" type="range" min="0" max="100" step="5" value="55" />
+              </div>
+            </div>
             <button class="settings-link-btn" id="openShortcutsBtn2">
               <span><svg class="icon"><use href="#i-keyboard"/></svg>打开快捷键映射表</span>
               <em>F1</em>
@@ -987,7 +1012,6 @@
               </select>
             </label>
             <p class="section-help">基础信息等静态模块缓存；声谱图、钢琴卷帘、克拉尼等慢模块分帧更新；电平、频谱、示波器等快模块保持逐帧。</p>
-            <label class="check-row compact"><input type="checkbox" id="dynamicResolution" checked /><span>动态分辨率（根据帧耗时自动升降）</span></label>
             <div class="setting-block">
               <div class="setting-block-head"><span>资源配额</span><em>SAFE BUDGETS</em></div>
               <div class="field-row">
@@ -1006,7 +1030,7 @@
                 <label class="field-label">显存配额 <output id="vramBudgetOut">80%</output></label>
                 <input id="vramBudget" type="range" min="25" max="100" step="5" value="80" />
               </div>
-              <p class="section-help">自动分配会按这些安全上限计算 FFT 与渲染缩放；图表中的 CPU / GPU / 显存为运行时估算值。</p>
+              <p class="section-help">自动分配会按这些安全上限计算 FFT 精度与更新节奏；图表中的 CPU / GPU / 显存为运行时估算值。</p>
             </div>
             <div class="field-row">
               <label class="field-label">响应灵敏度 <output id="sensitivityOut">100%</output></label>
@@ -1025,11 +1049,7 @@
                 <option value="16384">16384 · 高精度</option>
               </select>
             </label>
-            <div class="field-row">
-              <label class="field-label">预览渲染缩放 <output id="previewScaleOut">100%</output></label>
-              <input id="previewScale" type="range" min="50" max="120" step="5" value="100" />
-            </div>
-            <p class="section-help">降低 FFT 或渲染缩放可显著提高帧率；导出仍使用完整分辨率。</p>
+            <p class="section-help">降低 FFT 可提高帧率；舞台始终按原生分辨率渲染，导出仍使用完整分辨率。</p>
             <div class="hw-monitor" id="hwMonitor">
               <div class="hw-meter">
                 <div class="hw-meter-head"><span>FPS</span><b id="hwFpsValue">0</b></div>
@@ -1078,6 +1098,7 @@
               <button class="btn primary" id="pluginInstallGithub">从 GitHub 安装</button>
               <button class="btn ghost" id="pluginInstallPnpm">从 PNPM 安装</button>
               <button class="btn ghost" id="pluginImportLocal">导入本地插件</button>
+              <button class="btn ghost" id="pluginCheckUpdates">检查更新</button>
               <button class="mini-action" id="pluginReloadAll">重新加载插件</button>
             </div>
             <input type="file" id="pluginFolder" webkitdirectory multiple hidden />
@@ -1146,8 +1167,16 @@
               <p class="section-help">留空则使用系统默认位置。「查看文件」会在资源管理器中打开当前路径；浏览按钮会打开原生文件夹选择器；视频导出会保存到导出路径。</p>
             </div>
             <div class="setting-block">
+              <div class="setting-block-head"><span>自动存档</span><em>AUTOSAVE</em></div>
+              <label class="module-option-field"><span>存档间隔（秒）</span>
+                <input id="autoSaveIntervalInput" type="number" min="10" max="86400" step="10" value="360" />
+              </label>
+              <label class="check-row"><input type="checkbox" id="restoreAutosaveToggle" /><span>启动时自动开启上一次关闭时留下的自动存档</span></label>
+              <p class="section-help">自动存档会完整打包当前工程（动画、音频、MIDI、排版与背景），默认每 360 秒一次。连续 5 次检测到没有改动时会暂停，直到下一次改动出现。</p>
+            </div>
+            <div class="setting-block">
               <div class="setting-block-head"><span>恢复</span><em>RECOVERY</em></div>
-              <p class="section-help">编辑会自动写入本机恢复缓存；即使意外关闭，重新打开也会恢复最近一次自动保存。需要长期保存或迁移时，请使用上方“保存存档”。</p>
+              <p class="section-help">默认情况下，彻底关闭应用后再次开启会从干净的默认工程开始，不恢复关闭时的状态。如需继续上次的工程，请勾选上方「启动时自动开启上一次关闭时留下的自动存档」。</p>
             </div>
           </section>
           <section class="settings-panel hidden" data-settings-panel="about">
@@ -1170,18 +1199,29 @@
                   <button type="button" data-channel="stable" aria-pressed="false">正式版</button>
                 </div>
               </div>
-              <p class="app-channel-hint" id="updateChannelHint">正式版：功能经过回归后发布，更新频率较低但更稳定。</p>
+              <p class="app-channel-hint" id="updateChannelHint">Canary：最新功能先行，可能包含未完成的改动，稳定性最低。</p>
               <label class="check-row"><input type="checkbox" id="autoUpdateToggle" /><span>自动更新：启动时检查，发现新版本自动下载</span></label>
               <div class="app-update-row">
                 <button class="btn ghost" id="checkUpdateBtn">检查更新</button>
                 <span class="app-update-status" id="updateStatusText">尚未检查</span>
               </div>
-              <p class="section-help">更新来自 GitHub Releases。下载完成后可选择立即重启安装；安装会替换当前 EXE 并重新启动。</p>
+              <p class="section-help">更新来自 GitHub Releases 的 Canary 通道。下载完成后可选择立即重启安装；安装会替换当前 EXE 并重新启动。</p>
             </div>
             <div class="about-actions">
               <button class="btn ghost about-btn" id="aboutDeveloperBtn"><b>开发者</b><span>Developer</span></button>
               <button class="btn ghost about-btn" id="aboutLicensesBtn"><b>许可与版权声明</b><span>Licenses</span></button>
               <button class="btn ghost about-btn" id="aboutRepositoryBtn"><b>仓库地址</b><span>GitHub</span></button>
+            </div>
+            <div class="about-support">
+              <div class="about-support-head">
+                <span class="eyebrow">SUPPORT / DONATE</span>
+                <h4>支持项目开发</h4>
+              </div>
+              <p class="about-support-desc">支持项目开发，并且 Buy Me a Coffee！选择其中一个通道即可。</p>
+              <div class="about-support-actions">
+                <button class="btn ghost about-btn" id="aboutAfdianBtn"><b>爱发电</b><span>afdian.com</span></button>
+                <button class="btn ghost about-btn" id="aboutUnifansBtn"><b>Unifans</b><span>app.unifans.io</span></button>
+              </div>
             </div>
             <div class="settings-note"><span>致谢</span>本程序使用 .NET、Microsoft WebView2 SDK 等开源组件；可选外部 FFmpeg 用于视频封装。</div>
           </section>
@@ -1475,7 +1515,7 @@
     <div class="alpha-card">
       <div class="alpha-mark" aria-hidden="true">!</div>
       <div class="alpha-body">
-        <div class="alpha-kicker">STABLE BUILD / V0.1.3_1110_alpha_GPLver_hotfix1</div>
+        <div class="alpha-kicker">ALPHA BUILD / V0.1.4_Alpha_Canary_1117_5</div>
         <h2 id="alphaNoticeTitle">注意！这是 NEON//SCOPE 的 Alpha 测试版本。</h2>
         <p>Alpha 测试版本不代表最终产品的最终质量。感谢您的理解和支持，祝你好运！</p>
         <div class="alpha-foot">
@@ -1503,6 +1543,19 @@
     <button data-timeline-menu="float">浮动 / 停靠时间轴</button>
     <button data-timeline-menu="snap">切换吸附 <span class="menu-state">ON</span><kbd>G</kbd></button>
     <button data-timeline-menu="align">切换对齐参考 <span class="menu-state">ON</span><kbd>CTRL + K</kbd></button>
+  </div>
+
+  <div class="autosave-layer hidden" id="autosaveLayer" role="status" aria-live="assertive" aria-label="正在自动存档">
+    <div class="autosave-card">
+      <div class="autosave-stream" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      <div class="autosave-head">
+        <span class="eyebrow" id="autosaveStage">AUTOSAVE · PACKAGING</span>
+        <h3 id="autosaveTitle">正在自动存档…</h3>
+        <p id="autosaveHint">正在打包工程、音频与 MIDI，完成后将自动退出</p>
+      </div>
+      <div class="autosave-track"><div class="autosave-fill" id="autosaveFill"></div></div>
+      <div class="autosave-meta"><span id="autosaveDetail">读取工程状态</span><span id="autosavePercent">0%</span></div>
+    </div>
   </div>
 
   <div class="toast-stack" id="toastStack" aria-live="polite"></div>

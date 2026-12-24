@@ -1,18 +1,22 @@
+// Copyright (C) 2026 Tatsukini
 import {
   STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, DEFAULT_SETTINGS,
   EXPORT_QUALITIES, LAYOUT_PRESETS, makeStudioLayout, makeScopeLayout, makeMinimalLayout,
   createModule, uid, hexToRgb, rgbToHex, mixHex, resolveThemeColors, luminance, normalizeHexInput, clamp, formatTime, formatTC,
+  isHexColor, hexAlpha, withAlpha, SCHEME_COLORS,
   AUTOMATION_PROPERTIES, automationValueAt,
   formatShortTime, humanBytes, safeRead, safeStore, safeParse, debounce,
   APP_VERSION, APP_CHANNEL, APP_BUILD, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_RELEASE_REPO,
 } from './core.js';
 import { AudioEngine } from './audio.js';
 import { createZip, readZip } from './neonzip.js';
-import { putPendingArchive, takePendingArchive } from './archive-store.js';
+import { putPendingArchive, takePendingArchive, clearLastAudio, clearPendingArchive, putAutosaveArchive, getAutosaveArchive, clearAutosaveArchive } from './archive-store.js';
 import { parseMidi } from './midi.js';
+import { resolveTimeSignature, formatTimeSignature, parseTimeSignature, parseKey, suggestDrumTracks, resolveMidiTrackIndex, midiTrackKey, drumStepRows, stepCountFor, emptyPattern, STEPS_PER_BEAT, DRUM_TRACK_LIMIT, GM_DRUMS } from './music.js';
 import { Visualizer } from './visualizer.js';
-import { VideoExporter, downloadBlob, checkFfmpeg, sanitizeFilename, pickMime, pickDirectMime } from './exporter.js';
+import { VideoExporter, downloadBlob, checkFfmpeg, sanitizeFilename, pickMime, pickDirectMime, convertTempEstimate } from './exporter.js';
 import { registerPluginDrawer, unregisterPluginDrawer } from './modules.js';
+import { Sfx } from './sfx.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -21,22 +25,32 @@ const LAYOUT_SLOTS_KEY = 'neon-scope.layout-slots.v1';
 const HW_STATS_KEY = 'neon-scope.hw-stats.v1';
 const PLUGINS_KEY = 'neon-scope.plugins.v1';
 const PLUGIN_PREFIX = 'tatsukini-neon-';
+const PLUGIN_SETTINGS_PREFIX = 'neon-scope.plugin-settings.v1:';
+const PLUGIN_DATA_PREFIX = 'neon-scope.plugin-data.v1:';
+const PLUGIN_ASSET_PREFIX = 'neon-scope.plugin-assets.v1:';
+const PLUGIN_ALLOWED_PERMISSIONS = ['modules', 'network', 'storage', 'assets', 'clipboard', 'openExternal'];
+const PLUGIN_ASSET_MAX_BYTES = 2 * 1024 * 1024;
+const PLUGIN_DATA_MAX_CHARS = 128 * 1024;
 const SETTINGS_SYNC_KEY = 'neon-scope.settings-sync.v1';
 const CHANNEL_SWITCH_KEY = 'neon-scope.channel-switch.v1';
 const APP_CHANNELS = {
   canary: {
     id: 'canary',
     label: 'Canary',
-    repo: 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary',
+    badge: 'CANARY',
+    repo: APP_RELEASE_REPO,
     summary: '最新功能先行，可能包含未完成的改动，稳定性最低。',
   },
   stable: {
     id: 'stable',
     label: '正式版',
-    repo: APP_RELEASE_REPO,
+    badge: 'STABLE',
+    repo: 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization',
     summary: '功能经过回归后发布，更新频率较低但更稳定。',
   },
 };
+const FORCE_RESTORE_KEY = 'neon-scope.force-restore';
+const NEW_PROJECT_KEY = 'neon-scope.new-project-once';
 const BG_PREVIEW_KEY = 'neon-scope.bg-preview.v1';
 const BG_IMAGE_KEY = 'neon-scope.bg-image.v1';
 const DEMO_META = { name: 'When Rain In My Mind Vol.2', kind: 'demo', bpm: 140, artist: 'NEON//SCOPE' };
@@ -95,6 +109,8 @@ const SHORTCUT_ACTIONS = [
   { id: 'play_pause', label: '播放 / 暂停', code: 'PLAYBACK', group: '播放', default: 'Space' },
   { id: 'stop', label: '停止并回到开头', code: 'STOP', group: '播放', default: 'Home' },
   { id: 'loop', label: '循环播放', code: 'LOOP', group: '播放', default: 'KeyL' },
+  { id: 'seek_back', label: '后退 1 秒（长按连续后退）', code: 'SEEK -1S', group: '播放', default: 'ArrowLeft' },
+  { id: 'seek_forward', label: '前进 1 秒（长按连续前进）', code: 'SEEK +1S', group: '播放', default: 'ArrowRight' },
   { id: 'open_export', label: '打开视频导出', code: 'EXPORT', group: '播放', default: 'Ctrl+Shift+KeyE' },
   { id: 'save_archive', label: '保存工程存档', code: 'SAVE', group: '文件', default: 'Ctrl+KeyS' },
   { id: 'snap', label: '吸附对齐', code: 'SNAP', group: '编辑', default: 'KeyG' },
@@ -102,12 +118,14 @@ const SHORTCUT_ACTIONS = [
   { id: 'anim_undo', label: '撤销动画编辑', code: 'UNDO', group: '动画', default: 'Ctrl+KeyZ' },
   { id: 'anim_redo', label: '重做动画编辑', code: 'REDO', group: '动画', default: 'Ctrl+Shift+KeyZ' },
   { id: 'edit_mode', label: '编辑 / 预览模式', code: 'EDIT', group: '编辑', default: 'KeyE' },
-  { id: 'delete_module', label: '删除所选模块', code: 'DELETE', group: '编辑', default: 'Delete' },
+  { id: 'delete_module', label: '删除所选动作或模块', code: 'DELETE', group: '编辑', default: 'Delete' },
   { id: 'duplicate_module', label: '复制所选模块', code: 'DUPLICATE', group: '编辑', default: 'Ctrl+KeyD' },
   { id: 'center_h', label: '模块水平居中', code: 'CENTER H', group: '编辑', default: 'Shift+KeyH' },
   { id: 'center_v', label: '模块垂直居中', code: 'CENTER V', group: '编辑', default: 'Shift+KeyV' },
-  { id: 'nudge_left', label: '微调：向左', code: 'NUDGE', group: '编辑', default: 'ArrowLeft' },
-  { id: 'nudge_right', label: '微调：向右', code: 'NUDGE', group: '编辑', default: 'ArrowRight' },
+  { id: 'nudge_left', label: '微调：向左 10px', code: 'NUDGE', group: '编辑', default: 'Shift+ArrowLeft' },
+  { id: 'nudge_right', label: '微调：向右 10px', code: 'NUDGE', group: '编辑', default: 'Shift+ArrowRight' },
+  { id: 'nudge_left_fine', label: '微调：向左 1px', code: 'NUDGE FINE', group: '编辑', default: 'Ctrl+ArrowLeft' },
+  { id: 'nudge_right_fine', label: '微调：向右 1px', code: 'NUDGE FINE', group: '编辑', default: 'Ctrl+ArrowRight' },
   { id: 'nudge_up', label: '微调：向上', code: 'NUDGE', group: '编辑', default: 'ArrowUp' },
   { id: 'nudge_down', label: '微调：向下', code: 'NUDGE', group: '编辑', default: 'ArrowDown' },
   { id: 'focus', label: '专注预览模式', code: 'FOCUS', group: '窗口', default: 'KeyF' },
@@ -121,6 +139,31 @@ const SHORTCUT_ACTIONS = [
   { id: 'reset_panels', label: '恢复默认面板布局', code: 'RESET LAYOUT', group: '窗口', default: 'Ctrl+Shift+KeyR' },
 ];
 const DEFAULT_KEYBINDS = Object.fromEntries(SHORTCUT_ACTIONS.map((action) => [action.id, action.default]));
+
+function normalizeKeybinds(raw) {
+  const kb = { ...DEFAULT_KEYBINDS };
+  if (!raw || typeof raw !== 'object') return kb;
+  for (const action of SHORTCUT_ACTIONS) {
+    const binding = raw[action.id];
+    if (typeof binding === 'string' && binding && !FORBIDDEN_BINDINGS.has(bindingParts(binding).at(-1))) {
+      kb[action.id] = binding;
+    }
+  }
+  // Arrow keys drove nudging before they became seek keys; keep old layouts
+  // working by moving lateral nudges onto Shift + arrows.
+  if (raw.nudge_left === 'ArrowLeft') kb.nudge_left = 'Shift+ArrowLeft';
+  if (raw.nudge_right === 'ArrowRight') kb.nudge_right = 'Shift+ArrowRight';
+  const seen = new Set();
+  for (const action of SHORTCUT_ACTIONS) {
+    const binding = kb[action.id];
+    if (!binding) continue;
+    if (!seen.has(binding)) { seen.add(binding); continue; }
+    const fallback = DEFAULT_KEYBINDS[action.id];
+    kb[action.id] = fallback && !seen.has(fallback) ? fallback : '';
+    if (kb[action.id]) seen.add(kb[action.id]);
+  }
+  return kb;
+}
 
 const MODULE_OPTIONS = {
   levels: [
@@ -136,6 +179,7 @@ const MODULE_OPTIONS = {
     { key: 'peakHold', label: '峰值记忆刻线', type: 'toggle', default: true },
   ],
   scope: [
+    { key: 'channel', label: '显示声道', type: 'select', default: 'auto', options: [['auto', '自动 · 按标题推断'], ['BOTH', 'L + R 双通道'], ['L', '仅左声道 L'], ['R', '仅右声道 R']] },
     { key: 'lineWidth', label: '轨迹线宽', type: 'range', min: 0.5, max: 4, step: 0.1, default: 1.25, unit: ' px' },
     { key: 'persistence', label: '荧光余晖', type: 'range', min: 0, max: 100, step: 5, default: 45, unit: '%' },
     { key: 'grid', label: '显示时间网格', type: 'toggle', default: true },
@@ -225,6 +269,42 @@ const MODULE_OPTIONS = {
     { key: 'bars', label: '频谱柱数', type: 'select', default: 'auto', options: [['auto', '自动'], ['32', '32'], ['48', '48'], ['64', '64'], ['96', '96']] },
     { key: 'peakHold', label: '峰值保持', type: 'toggle', default: true },
     { key: 'tilt', label: '高频倾斜', type: 'range', min: 0, max: 100, step: 5, default: 35, unit: '%' },
+    { key: 'lowColor', label: '低频颜色', type: 'color', default: SCHEME_COLORS[0] },
+    { key: 'midColor', label: '中频颜色', type: 'color', default: SCHEME_COLORS[1] },
+    { key: 'highColor', label: '高频颜色', type: 'color', default: SCHEME_COLORS[2] },
+  ],
+  midiOC: [
+    { key: 'detect', label: '识别范围', type: 'range', min: 0.1, max: 10, step: 0.1, default: 1, unit: ' s' },
+    { key: 'x', label: 'X 偏移', type: 'number', min: -960, max: 960, step: 1, default: 0 },
+    { key: 'y', label: 'Y 偏移', type: 'number', min: -540, max: 540, step: 1, default: 0 },
+    { key: 'showIncrease', label: '显示增加 (+)', type: 'toggle', default: true },
+    { key: 'increaseColor', label: '增加颜色', type: 'color', default: SCHEME_COLORS[0] },
+    { key: 'showDecrease', label: '显示减少 (−)', type: 'toggle', default: true },
+    { key: 'decreaseColor', label: '减少颜色', type: 'color', default: SCHEME_COLORS[1] },
+    { key: 'showHold', label: '显示保持', type: 'toggle', default: true },
+    { key: 'holdColor', label: '保持颜色', type: 'color', default: SCHEME_COLORS[2] },
+    { key: 'fadeIn', label: '淡入时间', type: 'range', min: 0, max: 2, step: 0.1, default: 0.3, unit: ' s' },
+    { key: 'fadeOut', label: '淡出时间', type: 'range', min: 0, max: 2, step: 0.1, default: 0.5, unit: ' s' },
+    { key: 'frame', label: '显示面板边框', type: 'toggle', default: false },
+  ],
+  flPlaylist: [
+    { key: 'ruler', label: '小节刻度', type: 'toggle', default: true },
+    { key: 'playhead', label: '播放头与当前小节', type: 'toggle', default: true },
+    { key: 'intensity', label: '按音符密度着色', type: 'toggle', default: true },
+    { key: 'rowHeight', label: '行高上限', type: 'range', min: 12, max: 44, step: 2, default: 28, unit: ' px' },
+  ],
+  harmony: [
+    { key: 'track', label: '推算和弦的轨道', type: 'select', default: 'auto', options: [['auto', '自动 · 最具和声性']] },
+    { key: 'followChart', label: '高亮跟随主题图表色', type: 'toggle', default: true },
+    { key: 'highlight', label: '自定义高亮颜色', type: 'color', default: '#9DDBFF' },
+    { key: 'key', label: '调性（留空用基础信息 / 自动）', type: 'text', default: '' },
+    { key: 'division', label: '和弦细分', type: 'select', default: '2', options: [['1', '每拍 1 格'], ['2', '每拍 2 格'], ['4', '每拍 4 格']] },
+    { key: 'showKeyboard', label: '键盘高亮', type: 'toggle', default: true },
+    { key: 'showProgression', label: '和弦进行预览', type: 'toggle', default: true },
+  ],
+  drumStep: [
+    { key: 'showVelocity', label: '按力度显示大小', type: 'toggle', default: false },
+    { key: 'playhead', label: '小节播放头', type: 'toggle', default: true },
   ],
   beatPulse: [
     { key: 'pulseSensitivity', label: '节拍灵敏度', type: 'range', min: 50, max: 200, step: 5, default: 100, unit: '%' },
@@ -360,12 +440,14 @@ class NeonScopeApp {
       midi: null,
       midiLayers: [],
       preset: 'studio',
-      info: { title: '', artist: '', composer: '', album: '', genre: '', bpm: '', trackNo: '', cover: '', show: false },
+      info: { title: '', artist: '', composer: '', album: '', genre: '', bpm: '', trackNo: '', cover: '', show: false, timeSignature: '', key: '' },
+      drumBoard: { tracks: [], initialized: false },
       animationCues: [],
       ffmpegAvailable: false,
       ffmpegCodecs: [],
       ffmpegEncoders: [],
       ffmpegHwVendors: [],
+      ffmpegFreeBytes: -1,
       exporting: false,
     };
     this.exportSettings = { ...EXPORT_DEFAULTS };
@@ -384,10 +466,14 @@ class NeonScopeApp {
     this._frame = null;
     this._activeModal = null;
     this._modalStack = [];
-    this._settingsTab = 'appearance';
+    const params = new URLSearchParams(location.search);
+    this._settingsTab = params.get('tab') || 'appearance';
+    this._sessionBaseline = '';
+    this._sessionBaselineTimer = 0;
     this._keyCapture = null;
     this._moduleMenuId = null;
     this._colorTarget = null;
+    this._colorApply = null;
     this._picker = { h: 340, s: 0.75, v: 1, a: 1, hex: '#ff4f8b' };
     this.keybinds = { ...DEFAULT_KEYBINDS };
     this._captureKeyHandler = (e) => this._handleCaptureKey(e);
@@ -402,17 +488,30 @@ class NeonScopeApp {
     this._started = false;
     this._isNative = !!window.chrome?.webview;
     this._standaloneSettings = new URLSearchParams(location.search).has('settings');
+    this._forceRestore = (() => {
+      try { return localStorage.getItem(FORCE_RESTORE_KEY) === '1'; } catch { return false; }
+    })();
+    this._autoSaveTimer = null;
+    this._autoSaveDirty = false;
+    this._autoSaveIdleCount = 0;
+    this._autoSavePaused = false;
+    this._autoSaveBusy = false;
+    this._autoSaveSignature = '';
+    this._pluginRuntimes = new Map();
     this.audio = new AudioEngine();
+    this.sfx = new Sfx();
     this._loadPersisted();
     this._cacheDom();
     this._setUiScale(this.state.settings.uiScale, { silent: true, noPersist: true });
     this._applySettingsToState();
+    this._applySfxSettings();
     this.audio.setVolume(this.state.settings.volume / 100);
     this.audio.setSmoothing(this.state.settings.smoothing);
     this.audio.setFftSize(this.state.settings.fftSize);
     this.audio.onState = (s) => this._onAudioState(s);
     this._initVisualizer();
     this._bindUI();
+    this._bindSfx();
     this._initPanels();
     this._initSubpanels();
     this._applyThemePalette({ silent: true, noPersist: true });
@@ -507,12 +606,49 @@ class NeonScopeApp {
         this._toast(`存档保存失败：${data.message || '未知错误'}`, 'error', 5000);
       } else if (data?.action === 'archive-import' && data.archive) {
         this._applyArchive(data.archive);
+      } else if (data?.action === 'save-archive-request') {
+        this._saveArchive();
+      } else if (data?.action === 'archive-restore-request') {
+        this._skipUnloadSave = true;
+        location.reload();
+      } else if (data?.action === 'new-archive-request') {
+        this._newArchiveFlow();
+      } else if (data?.action === 'plugins-changed') {
+        if (this._standaloneSettings) {
+          this._renderPluginManager();
+          this._renderLibrary();
+          if (this.dom.pluginStatus) this.dom.pluginStatus.textContent = '插件列表已同步';
+        } else {
+          this._reloadPluginsFromStorage().catch((err) => {
+            console.error('[NEON//SCOPE] Plugin reload failed:', err);
+            this._toast(`插件重载失败：${err.message}`, 'error', 4200);
+          });
+        }
+      } else if (data?.action === 'plugin-update-apply') {
+        this._applyPluginUpdates(data.ids).catch((err) => {
+          console.error('[NEON//SCOPE] Plugin update failed:', err);
+          this._toast(`插件更新失败：${err.message}`, 'error', 4200);
+        });
+      } else if (data?.action === 'plugin-update-cancel') {
+        if (this.dom.pluginStatus) this.dom.pluginStatus.textContent = '已取消插件更新';
+      } else if (data?.action === 'plugin-settings-changed') {
+        if (this._standaloneSettings) {
+          this._renderPluginManager();
+        } else {
+          this._dispatchPluginSettings(data.id, String(data.key || ''));
+        }
       } else if (data?.action === 'app-update-progress') {
         this._onAppUpdateProgress(data);
       } else if (data?.action === 'app-update-downloaded') {
         this._onAppUpdateDownloaded(data).catch(() => {});
       } else if (data?.action === 'app-update-error') {
         this._onAppUpdateError(data);
+      } else if (data?.action === 'flush-autosave') {
+        // The host tears the WebView down as soon as this returns, so the
+        // save must complete before answering.
+        this._flushExitAutosave()
+          .catch(() => {})
+          .finally(() => window.chrome.webview.postMessage({ action: 'autosave-flushed' }));
       }
     });
   }
@@ -549,6 +685,13 @@ class NeonScopeApp {
 
   _restoreBackgroundImage() {
     if (this.bgImage) return;
+    if (!this.state.settings.restoreAutosave && !this._forceRestore && !this._standaloneSettings) {
+      if (this.state.settings.bgMode === 'image') {
+        this.state.settings.bgMode = 'plasma';
+        this._syncBgModeUI();
+      }
+      return;
+    }
     const raw = safeRead(BG_IMAGE_KEY);
     if (!raw) {
       if (this.state.settings.bgMode === 'image') {
@@ -605,6 +748,12 @@ class NeonScopeApp {
   }
 
   _bindExternalSettingsSync() {
+    window.addEventListener('storage', (event) => {
+      if (!event.key || !event.key.startsWith(PLUGIN_SETTINGS_PREFIX) || !event.newValue) return;
+      const id = event.key.slice(PLUGIN_SETTINGS_PREFIX.length);
+      if (this._standaloneSettings) this._renderPluginManager();
+      else this._dispatchPluginSettings(id);
+    });
     if (this._standaloneSettings) return;
     window.addEventListener('storage', (event) => {
       if ((event.key !== STORAGE_KEY && event.key !== SETTINGS_SYNC_KEY) || !event.newValue) return;
@@ -628,12 +777,12 @@ class NeonScopeApp {
         else if (typeof DEFAULT_SETTINGS[key] === 'number') s[key] = Number.isFinite(Number(value)) ? Number(value) : DEFAULT_SETTINGS[key];
         else s[key] = value;
       }
-      if (!/^#[0-9a-fA-F]{6}$/.test(s.accent)) s.accent = DEFAULT_SETTINGS.accent;
+      if (!isHexColor(s.accent)) s.accent = DEFAULT_SETTINGS.accent;
       for (const key of ['themeBg', 'themeWindow', 'themeText', 'themeChart']) {
-        if (!/^#[0-9a-fA-F]{6}$/.test(s[key] || '')) s[key] = DEFAULT_SETTINGS[key];
+        if (!isHexColor(s[key])) s[key] = DEFAULT_SETTINGS[key];
       }
       if (!['custom', 'bg', 'primary', 'accent'].includes(s.themeChartFollow)) s.themeChartFollow = 'custom';
-      if (!/^#[0-9a-fA-F]{6}$/.test(s.bgColor || '')) s.bgColor = DEFAULT_SETTINGS.bgColor;
+      if (!isHexColor(s.bgColor)) s.bgColor = DEFAULT_SETTINGS.bgColor;
       if (!['plasma', 'image', 'color'].includes(s.bgMode)) s.bgMode = 'plasma';
       if (!['gpu', 'cpu'].includes(s.rendererMode)) s.rendererMode = 'gpu';
       s.accentAlpha = clamp(Number(s.accentAlpha), 0, 1);
@@ -653,8 +802,6 @@ class NeonScopeApp {
       s.uiScale = clamp(Number(s.uiScale) || 100, 70, 150);
       s.previewFps = [0, 10, 15, 20, 24, 30, 45, 60, 90, 120, 144, 165, 240].includes(Number(s.previewFps)) ? Number(s.previewFps) : 60;
       s.previewVsync = s.previewVsync !== false;
-      s.autoUpdate = s.autoUpdate === true;
-      s.updateChannel = ['canary', 'stable'].includes(s.updateChannel) ? s.updateChannel : 'stable';
       s.volume = clamp(s.volume, 0, 100);
       s.glow = clamp(s.glow, 0, 100);
       s.bgDim = clamp(s.bgDim, 0, 90);
@@ -663,7 +810,6 @@ class NeonScopeApp {
       s.sensitivity = clamp(s.sensitivity, 40, 200);
       s.smoothing = clamp(s.smoothing, 0, 96);
       s.fftSize = [1024, 2048, 4096, 8192, 16384].includes(Number(s.fftSize)) ? Number(s.fftSize) : 8192;
-      s.previewScale = clamp(Number(s.previewScale) || 100, 50, 120);
       s.hardwareAuto = s.hardwareAuto !== false;
       s.cpuBudget = clamp(Number(s.cpuBudget) || 100, 25, 100);
       s.gpuBudget = clamp(Number(s.gpuBudget) || 100, 25, 100);
@@ -671,9 +817,15 @@ class NeonScopeApp {
       s.vramBudget = clamp(Number(s.vramBudget) || 80, 25, 100);
       s.computeArchitecture = ['deferred', 'quality', 'main'].includes(s.computeArchitecture) ? s.computeArchitecture : 'deferred';
       s.renderArchitecture = ['adaptive', 'performance', 'direct'].includes(s.renderArchitecture) ? s.renderArchitecture : 'adaptive';
-      s.dynamicResolution = s.dynamicResolution !== false;
+      s.autoSaveInterval = clamp(Number(s.autoSaveInterval) || 360, 10, 86400);
+      s.restoreAutosave = s.restoreAutosave === true;
+      s.autoUpdate = s.autoUpdate === true;
+      s.updateChannel = s.updateChannel === 'stable' ? 'stable' : 'canary';
+      s.sfx = s.sfx !== false;
+      s.sfxVolume = clamp(Number.isFinite(Number(s.sfxVolume)) ? Number(s.sfxVolume) : 55, 0, 100);
       this.state.settings = s;
       this._applySettingsToState();
+      this._applySfxSettings();
       this.audio.setVolume(s.volume / 100);
       this.audio.setSmoothing(s.smoothing);
       this.audio.setSensitivity(s.sensitivity);
@@ -690,19 +842,13 @@ class NeonScopeApp {
       this._renderLibrary();
       this._syncExportUI();
       this._persist();
+      this._scheduleAutoSave();
     }
     if (data.layoutPreset && LAYOUT_PRESETS[data.layoutPreset]) {
       this._applyPreset(data.layoutPreset, true);
     }
     if (data.keybinds && typeof data.keybinds === 'object') {
-      const kb = { ...DEFAULT_KEYBINDS };
-      for (const action of SHORTCUT_ACTIONS) {
-        const binding = data.keybinds[action.id];
-        if (typeof binding === 'string' && binding && !FORBIDDEN_BINDINGS.has(bindingParts(binding).at(-1))) {
-          kb[action.id] = binding;
-        }
-      }
-      this.keybinds = kb;
+      this.keybinds = normalizeKeybinds(data.keybinds);
       this._refreshKeybindLabels?.();
       this._renderShortcutList?.();
     }
@@ -756,8 +902,8 @@ class NeonScopeApp {
       bgDim: $('#bgDim'), dimOut: $('#dimOut'), bgBlur: $('#bgBlur'), blurOut: $('#blurOut'),
       bgContain: $('#bgContain'), removeBgBtn: $('#removeBgBtn'), bgEnergy: $('#bgEnergy'), bgEnergyOut: $('#bgEnergyOut'),
       rendererMode: $('#rendererMode'), sensitivity: $('#sensitivity'), sensitivityOut: $('#sensitivityOut'),
-      smoothing: $('#smoothing'), smoothingOut: $('#smoothingOut'), fftSize: $('#fftSize'), previewScale: $('#previewScale'), previewScaleOut: $('#previewScaleOut'), watermarkToggle: $('#watermarkToggle'),
-      hardwareAuto: $('#hardwareAuto'), hardwareInfo: $('#hardwareInfo'), computeArchitecture: $('#computeArchitecture'), renderArchitecture: $('#renderArchitecture'), dynamicResolution: $('#dynamicResolution'),
+      smoothing: $('#smoothing'), smoothingOut: $('#smoothingOut'), fftSize: $('#fftSize'), watermarkToggle: $('#watermarkToggle'),
+      hardwareAuto: $('#hardwareAuto'), hardwareInfo: $('#hardwareInfo'), computeArchitecture: $('#computeArchitecture'), renderArchitecture: $('#renderArchitecture'),
       hwFpsValue: $('#hwFpsValue'), hwFrameValue: $('#hwFrameValue'),
       hwHeapValue: $('#hwHeapValue'), hwResValue: $('#hwResValue'), hwCpuValue: $('#hwCpuValue'), hwGpuValue: $('#hwGpuValue'),
       hwVramValue: $('#hwVramValue'), hwFpsChart: $('#hwFpsChart'), hwFrameChart: $('#hwFrameChart'),
@@ -782,6 +928,7 @@ class NeonScopeApp {
       moduleOptionsHelp: $('#moduleOptionsHelp'), resetModuleOptionsBtn: $('#resetModuleOptionsBtn'),
       infoTitle: $('#infoTitle'), infoArtist: $('#infoArtist'), infoComposer: $('#infoComposer'),
       infoAlbum: $('#infoAlbum'), infoGenre: $('#infoGenre'), infoBpm: $('#infoBpm'), infoTrackNo: $('#infoTrackNo'),
+      infoTimeSig: $('#infoTimeSig'), infoKey: $('#infoKey'),
       infoCoverBtn: $('#infoCoverBtn'),
       infoCoverFile: $('#infoCoverFile'), infoCoverPreview: $('#infoCoverPreview'), infoOverlay: $('#infoOverlay'),
       animOpenBuilder: $('#animOpenBuilder'), animCueList: $('#animCueList'), animClearBtn: $('#animClearBtn'),
@@ -795,6 +942,7 @@ class NeonScopeApp {
       layoutExportBtn: $('#layoutExportBtn'), layoutImportBtn: $('#layoutImportBtn'), layoutFile: $('#layoutFile'),
       layoutSlotInfo: $('#layoutSlotInfo'),
       pluginSourceInput: $('#pluginSourceInput'), pluginInstallGithub: $('#pluginInstallGithub'), pluginInstallPnpm: $('#pluginInstallPnpm'),
+      pluginCheckUpdates: $('#pluginCheckUpdates'),
       pluginImportLocal: $('#pluginImportLocal'), pluginFolder: $('#pluginFolder'),
       pluginReloadAll: $('#pluginReloadAll'), pluginStatus: $('#pluginStatus'), pluginList: $('#pluginList'),
       archiveFile: $('#archiveFile'), fileAnimExportBtn: $('#fileAnimExportBtn'), fileAnimImportBtn: $('#fileAnimImportBtn'),
@@ -811,7 +959,11 @@ class NeonScopeApp {
       stageWindowView: $('#stageWindowView'), stageMirrorCanvas: $('#stageMirrorCanvas'),
       timelineMenu: $('#timelineMenu'), keyframeMenu: $('#keyframeMenu'), keyframePanel: $('#keyframePanel'), keyframeList: $('#keyframeList'),
       midiBusPanel: $('#midiBusPanel'), midiBusList: $('#midiBusList'), midiBusCount: $('#midiBusCount'), midiBusImportBtn: $('#midiBusImportBtn'),
+      drumBoardPanel: $('#drumBoardPanel'), drumBoardList: $('#drumBoardList'), drumBoardCount: $('#drumBoardCount'),
+      drumBoardAddBtn: $('#drumBoardAddBtn'), drumBoardAutoBtn: $('#drumBoardAutoBtn'), drumBoardClearBtn: $('#drumBoardClearBtn'),
+      drumBoardSampleBtn: $('#drumBoardSampleBtn'),
       aboutDeveloperBtn: $('#aboutDeveloperBtn'), aboutLicensesBtn: $('#aboutLicensesBtn'), aboutRepositoryBtn: $('#aboutRepositoryBtn'),
+      aboutAfdianBtn: $('#aboutAfdianBtn'), aboutUnifansBtn: $('#aboutUnifansBtn'),
       appVersionText: $('#appVersionText'), appBuildText: $('#appBuildText'), appRuntimeText: $('#appRuntimeText'),
       autoUpdateToggle: $('#autoUpdateToggle'), checkUpdateBtn: $('#checkUpdateBtn'), updateStatusText: $('#updateStatusText'),
       updateChannelSwitch: $('#updateChannelSwitch'), updateChannelHint: $('#updateChannelHint'),
@@ -838,6 +990,8 @@ class NeonScopeApp {
       layerUpBtn: $('#layerUpBtn'), layerDownBtn: $('#layerDownBtn'), duplicateBtn: $('#duplicateBtn'),
       moduleAbout: $('#moduleAbout'), previewQuality: $('#previewQuality'), exportPresetLabel: $('#exportPresetLabel'),
       openExportBtn: $('#openExportBtn'), autoSave: $('#autoSave'),
+      autoSaveIntervalInput: $('#autoSaveIntervalInput'), restoreAutosaveToggle: $('#restoreAutosaveToggle'),
+      sfxToggle: $('#sfxToggle'), sfxVolume: $('#sfxVolume'), sfxVolumeOut: $('#sfxVolumeOut'),
       exportModal: $('#exportModal'), exportSetup: $('#exportSetup'), exportProgress: $('#exportProgress'),
       startExportBtn: $('#startExportBtn'), cancelExportBtn: $('#cancelExportBtn'), qualityGrid: $('#qualityGrid'),
       fpsSeg: $('#fpsSeg'), formatSeg: $('#formatSeg'), bitrateSelect: $('#bitrateSelect'), rangeSelect: $('#rangeSelect'),
@@ -854,6 +1008,9 @@ class NeonScopeApp {
       alphaNotice: $('#alphaNotice'), alphaNoticeBtn: $('#alphaNoticeBtn'),
       helpModal: $('#helpModal'), toastStack: $('#toastStack'), fitBtn: $('#fitBtn'), theaterBtn: $('#theaterBtn'),
       stageTitle: $('.stage-title'), stageFooter: $('.stage-footer'),
+      autosaveLayer: $('#autosaveLayer'), autosaveFill: $('#autosaveFill'),
+      autosavePercent: $('#autosavePercent'), autosaveStage: $('#autosaveStage'),
+      autosaveTitle: $('#autosaveTitle'), autosaveHint: $('#autosaveHint'), autosaveDetail: $('#autosaveDetail'),
     };
   }
 
@@ -871,12 +1028,12 @@ class NeonScopeApp {
         else if (typeof DEFAULT_SETTINGS[key] === 'number') s[key] = Number.isFinite(Number(value)) ? Number(value) : DEFAULT_SETTINGS[key];
         else s[key] = value;
       }
-      if (!/^#[0-9a-fA-F]{6}$/.test(s.accent)) s.accent = DEFAULT_SETTINGS.accent;
+      if (!isHexColor(s.accent)) s.accent = DEFAULT_SETTINGS.accent;
       for (const key of ['themeBg', 'themeWindow', 'themeText', 'themeChart']) {
-        if (!/^#[0-9a-fA-F]{6}$/.test(s[key] || '')) s[key] = DEFAULT_SETTINGS[key];
+        if (!isHexColor(s[key])) s[key] = DEFAULT_SETTINGS[key];
       }
       if (!['custom', 'bg', 'primary', 'accent'].includes(s.themeChartFollow)) s.themeChartFollow = 'custom';
-      if (!/^#[0-9a-fA-F]{6}$/.test(s.bgColor || '')) s.bgColor = DEFAULT_SETTINGS.bgColor;
+      if (!isHexColor(s.bgColor)) s.bgColor = DEFAULT_SETTINGS.bgColor;
       if (!['plasma', 'image', 'color'].includes(s.bgMode)) s.bgMode = 'plasma';
       if (!['gpu', 'cpu'].includes(s.rendererMode)) s.rendererMode = 'gpu';
       s.volume = clamp(s.volume, 0, 100);
@@ -901,7 +1058,6 @@ class NeonScopeApp {
       s.sensitivity = clamp(s.sensitivity, 40, 200);
       s.smoothing = clamp(s.smoothing, 0, 96);
       s.fftSize = [1024, 2048, 4096, 8192, 16384].includes(Number(s.fftSize)) ? Number(s.fftSize) : 8192;
-      s.previewScale = clamp(Number(s.previewScale) || 100, 50, 120);
       s.hardwareAuto = s.hardwareAuto !== false;
       s.cpuBudget = clamp(Number(s.cpuBudget) || 100, 25, 100);
       s.gpuBudget = clamp(Number(s.gpuBudget) || 100, 25, 100);
@@ -909,33 +1065,32 @@ class NeonScopeApp {
       s.vramBudget = clamp(Number(s.vramBudget) || 80, 25, 100);
       s.computeArchitecture = ['deferred', 'quality', 'main'].includes(s.computeArchitecture) ? s.computeArchitecture : 'deferred';
       s.renderArchitecture = ['adaptive', 'performance', 'direct'].includes(s.renderArchitecture) ? s.renderArchitecture : 'adaptive';
-      s.dynamicResolution = s.dynamicResolution !== false;
       s.uiScale = clamp(Number(s.uiScale) || 100, 70, 150);
       s.previewFps = [0, 10, 15, 20, 24, 30, 45, 60, 90, 120, 144, 165, 240].includes(Number(s.previewFps)) ? Number(s.previewFps) : 60;
       s.previewVsync = s.previewVsync !== false;
+      s.autoSaveInterval = clamp(Number(s.autoSaveInterval) || 360, 10, 86400);
+      s.restoreAutosave = s.restoreAutosave === true;
       s.autoUpdate = s.autoUpdate === true;
-      s.updateChannel = ['canary', 'stable'].includes(s.updateChannel) ? s.updateChannel : 'stable';
+      s.updateChannel = s.updateChannel === 'stable' ? 'stable' : 'canary';
+      s.sfx = s.sfx !== false;
+      s.sfxVolume = clamp(Number.isFinite(Number(s.sfxVolume)) ? Number(s.sfxVolume) : 55, 0, 100);
       this.state.settings = s;
     }
     if (data.keybinds && typeof data.keybinds === 'object') {
-      const kb = { ...DEFAULT_KEYBINDS };
-      for (const action of SHORTCUT_ACTIONS) {
-        const binding = data.keybinds[action.id];
-        if (typeof binding === 'string' && binding && !FORBIDDEN_BINDINGS.has(bindingParts(binding).at(-1))) {
-          kb[action.id] = binding;
-        }
-      }
-      this.keybinds = kb;
+      this.keybinds = normalizeKeybinds(data.keybinds);
     }
+    if (data.exportSettings && typeof data.exportSettings === 'object') {
+      Object.assign(this.exportSettings, data.exportSettings);
+      this._normalizeExportSettings();
+    }
+    // Project content only comes back when the user asked for autosave recovery,
+    // or when an explicit archive import is finishing after a reload.
+    if (!this.state.settings.restoreAutosave && !this._forceRestore) return;
     if (Array.isArray(data.modules) && data.modules.length) {
       const normalized = this._sanitizeModules(data.modules);
       if (normalized.length) this.state.modules = normalized;
     }
     if (typeof data.preset === 'string') this.state.preset = data.preset;
-    if (data.exportSettings && typeof data.exportSettings === 'object') {
-      Object.assign(this.exportSettings, data.exportSettings);
-      this._normalizeExportSettings();
-    }
     if (Array.isArray(data.midiLayers) && data.midiLayers.length) {
       this.state.midiLayers = data.midiLayers.filter((layer) => layer && Array.isArray(layer.notes) && layer.notes.length);
     } else if (data.midi && Array.isArray(data.midi.notes) && data.midi.notes.length) {
@@ -943,7 +1098,9 @@ class NeonScopeApp {
     }
     if (this.state.midiLayers.length) {
       this._rebuildMidiMerged();
-      this._ensureMidiMaster();
+      // Respect a project where the MIDI 3D module was deliberately removed;
+      // importing MIDI or adding a piano roll brings the bus back.
+      if (this.state.modules.some((m) => m.type === 'pianoRoll')) this._ensureMidiMaster();
     }
     if (data.info && typeof data.info === 'object') {
       const info = data.info;
@@ -957,6 +1114,14 @@ class NeonScopeApp {
         trackNo: typeof info.trackNo === 'string' ? info.trackNo.slice(0, 12) : '',
         cover: typeof info.cover === 'string' ? info.cover : '',
         show: !!info.show,
+        timeSignature: typeof info.timeSignature === 'string' ? info.timeSignature.slice(0, 8) : '',
+        key: typeof info.key === 'string' ? info.key.slice(0, 24) : '',
+      };
+    }
+    if (data.drumBoard && typeof data.drumBoard === 'object') {
+      this.state.drumBoard = {
+        tracks: this._sanitizeDrumTracks(data.drumBoard.tracks),
+        initialized: !!data.drumBoard.initialized,
       };
     }
     if (Array.isArray(data.animationCues)) {
@@ -1058,11 +1223,11 @@ class NeonScopeApp {
       let id = typeof raw.id === 'string' && raw.id ? raw.id : uid(raw.type);
       if (seen.has(id)) id = uid(raw.type);
       seen.add(id);
-      let w = clamp(Number(raw.w) || def.w, 150, STAGE_W);
-      let h = clamp(Number(raw.h) || def.h, 100, STAGE_H);
+      let w = clamp(Number(raw.w) || def.w, def.minW || 100, Math.min(def.maxW || STAGE_W, STAGE_W));
+      let h = clamp(Number(raw.h) || def.h, def.minH || 80, Math.min(def.maxH || STAGE_H, STAGE_H));
       let x = clamp(Number(raw.x) || 0, 0, STAGE_W - w);
       let y = clamp(Number(raw.y) || 0, 0, STAGE_H - h);
-      const color = typeof raw.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.color) ? raw.color.toUpperCase() : null;
+      const color = typeof raw.color === 'string' && isHexColor(raw.color) ? raw.color.toUpperCase() : null;
       const options = {};
       for (const option of (MODULE_OPTIONS[raw.type] || [])) {
         const v = raw.options?.[option.key];
@@ -1071,10 +1236,21 @@ class NeonScopeApp {
         else if (option.type === 'range') {
           const num = Number(v);
           if (Number.isFinite(num)) options[option.key] = clamp(num, option.min, option.max);
+        } else if (option.type === 'number') {
+          const num = Number(v);
+          if (Number.isFinite(num)) options[option.key] = clamp(num, option.min ?? -99999, option.max ?? 99999);
         } else if (option.type === 'color') {
-          if (/^#[0-9a-fA-F]{6}$/.test(String(v))) options[option.key] = String(v);
-        } else if (option.type === 'text') {
-          options[option.key] = String(v).slice(0, 80);
+          if (isHexColor(v)) options[option.key] = normalizeHexInput(v, option.default);
+        } else if (option.type === 'text' || option.type === 'password' || option.type === 'textarea') {
+          if (typeof v !== 'string') continue;
+          const maxLength = clamp(Number(option.maxLength) || (option.type === 'textarea' ? 2000 : (option.type === 'password' ? 200 : 80)), 1, 20000);
+          options[option.key] = v.slice(0, maxLength);
+        } else if (option.type === 'image') {
+          if (typeof v === 'string' && /^[a-z0-9_-]{1,48}$/i.test(v)) options[option.key] = v;
+        } else if (option.type === 'button') {
+          continue;
+        } else if (typeof option.options === 'function') {
+          if (typeof v === 'string' && v.length <= 64) options[option.key] = v;
         } else if (option.options?.some(([value]) => String(value) === String(v))) {
           options[option.key] = String(v);
         }
@@ -1088,7 +1264,7 @@ class NeonScopeApp {
             .filter((v) => v !== false);
         }
         if (Array.isArray(raw.options.trackColors)) {
-          options.trackColors = raw.options.trackColors.slice(0, 16).map((v) => /^#[0-9a-fA-F]{6}$/.test(String(v)) ? String(v) : null);
+          options.trackColors = raw.options.trackColors.slice(0, 16).map((v) => isHexColor(v) ? normalizeHexInput(v, '#FF4F8B') : null);
         }
         if (Array.isArray(raw.options.trackDepths)) {
           options.trackDepths = raw.options.trackDepths.slice(0, 16).map((v) => clamp(Number(v) || 0, 0, 100));
@@ -1103,6 +1279,10 @@ class NeonScopeApp {
         } else {
           options.depthVersion = 2;
         }
+      }
+      if (raw.type === 'harmony' && raw.options?.track !== undefined && raw.options.track !== null) {
+        const track = String(raw.options.track).slice(0, 64);
+        if (track === 'auto' || /^\d{1,2}$/.test(track) || /^[\w-]{1,48}:\d{1,2}$/.test(track)) options.track = track;
       }
       out.push({
         id, type: raw.type, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h),
@@ -1125,6 +1305,34 @@ class NeonScopeApp {
     this.visualizer?._applyPreviewResolution?.();
   }
 
+  _applySfxSettings() {
+    if (!this.sfx) return;
+    const s = this.state.settings;
+    this.sfx.setEnabled(s.sfx !== false);
+    this.sfx.setVolume(s.sfxVolume ?? 55);
+  }
+
+  _bindSfx() {
+    const sfx = this.sfx;
+    if (!sfx) return;
+    document.addEventListener('pointerdown', (e) => {
+      sfx.unlock();
+      const range = e.target instanceof Element ? e.target.closest('input[type="range"]') : null;
+      if (range && !range.disabled) sfx.play('sliderDown');
+    }, true);
+    document.addEventListener('pointerup', (e) => {
+      const range = e.target instanceof Element ? e.target.closest('input[type="range"]') : null;
+      if (range) sfx.play('sliderUp');
+    }, true);
+    document.addEventListener('click', (e) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      if (target.closest('#confirmModal, .autosave-layer')) return;
+      const hit = target.closest('button, a, .lib-item, .theme-card, .preset-btn, .seg-btn, select, label.check-row, .mini-action');
+      if (hit && !hit.disabled) sfx.play('click');
+    }, true);
+  }
+
   _initVisualizer() {
     this.visualizer = new Visualizer({
       canvas: this.dom.stageCanvas,
@@ -1141,11 +1349,6 @@ class NeonScopeApp {
         onStageResize: () => { this.dom.stageDims.textContent = '1920 × 1080 / 16:9'; },
         onPreviewResize: ({ width, height }) => {
           this.dom.previewQuality.textContent = `${width} × ${height}`;
-        },
-        onPreviewScale: (scale) => {
-          if (this.dom.previewScale) this.dom.previewScale.value = String(scale);
-          if (this.dom.previewScaleOut) this.dom.previewScaleOut.textContent = `${scale}%`;
-          this._persist();
         },
         onFps: (fps) => {
           this.dom.fpsRead.textContent = `${Math.round(fps)} FPS`;
@@ -1192,6 +1395,7 @@ class NeonScopeApp {
       if (this.state.exporting || !this.audio.hasAudio) return;
       const t = (Number(d.seek.value) / 1000) * this.audio.duration;
       this.audio.seek(t);
+      this._emitPluginEvent('transport', this._transportSnapshot());
       this._updateTransport(t);
     });
     d.volume.addEventListener('input', () => {
@@ -1228,6 +1432,7 @@ class NeonScopeApp {
     });
     d.midiBusImportBtn?.addEventListener('click', () => d.midiFile.click());
     this._bindMidiBus();
+    this._bindDrumBoard();
     d.bgFile.addEventListener('change', () => {
       const file = d.bgFile.files?.[0];
       d.bgFile.value = '';
@@ -1262,7 +1467,7 @@ class NeonScopeApp {
     });
     d.accentPickBtn.addEventListener('click', () => this._openColorPicker('accent'));
     for (const [key, input] of [['themeBg', d.themeBg], ['themeWindow', d.themeWindow], ['themeText', d.themeText], ['themeChart', d.themeChart]]) {
-      input?.addEventListener('input', () => this._setThemeColor(key, input.value));
+      input?.addEventListener('input', () => this._setThemeColor(key, input.dataset.color8 || input.value));
     }
     d.themeChartFollow?.addEventListener('change', () => {
       this.state.settings.themeChartFollow = d.themeChartFollow.value;
@@ -1391,10 +1596,6 @@ class NeonScopeApp {
     });
     d.hardwareOptimizeBtn.addEventListener('click', () => this._optimizeHardware());
     d.hardwareResetBtn.addEventListener('click', () => this._resetHardwareSettings());
-    d.dynamicResolution.addEventListener('change', () => {
-      this.state.settings.dynamicResolution = d.dynamicResolution.checked;
-      this._persist();
-    });
     for (const [key, select] of [['computeArchitecture', d.computeArchitecture], ['renderArchitecture', d.renderArchitecture]]) {
       select.addEventListener('change', () => {
         this.state.settings[key] = select.value;
@@ -1434,19 +1635,6 @@ class NeonScopeApp {
       this._persist();
       this._toast(`FFT 解算精度 · ${next}`, 'info', 1800);
     });
-    d.previewScale.addEventListener('input', () => {
-      const next = Number(d.previewScale.value);
-      if (this.state.settings.hardwareAuto) {
-        this.state.settings.hardwareAuto = false;
-        d.hardwareAuto.checked = false;
-        this._applyHardwareAuto({ persist: false });
-      }
-      this.state.settings.previewScale = next;
-      d.previewScale.value = String(next);
-      d.previewScaleOut.textContent = `${next}%`;
-      this.visualizer._applyPreviewResolution();
-      this._persist();
-    });
     d.watermarkToggle.addEventListener('change', () => {
       this.state.settings.watermark = d.watermarkToggle.checked;
       this._syncWatermark();
@@ -1456,9 +1644,34 @@ class NeonScopeApp {
       this.state.settings.scanlines = d.scanlineToggle.checked;
       this._persist();
     });
+    d.sfxToggle?.addEventListener('change', () => {
+      this.state.settings.sfx = d.sfxToggle.checked;
+      this._applySfxSettings();
+      this._persist();
+      if (d.sfxToggle.checked) this.sfx.play('confirm');
+    });
+    d.sfxVolume?.addEventListener('input', () => {
+      this.state.settings.sfxVolume = clamp(Number(d.sfxVolume.value) || 0, 0, 100);
+      d.sfxVolumeOut.textContent = `${this.state.settings.sfxVolume}%`;
+      this._applySfxSettings();
+      this._persist();
+    });
+    d.sfxVolume?.addEventListener('change', () => this.sfx.play('success'));
     d.autoSave.addEventListener('change', () => {
       this.state.settings.autoSave = d.autoSave.checked;
-      if (d.autoSave.checked) this._persist();
+      if (d.autoSave.checked) {
+        this._scheduleAutoSave();
+      } else if (this._autoSaveTimer) {
+        clearInterval(this._autoSaveTimer);
+        this._autoSaveTimer = null;
+      }
+      this._persist();
+      if (d.autoSave.checked) {
+        // Turning autosave on mid-session writes one snapshot immediately;
+        // waiting a full interval would lose short sessions entirely.
+        this._autoSaveDirty = true;
+        this._autoSaveTick();
+      }
     });
     d.uiScale.addEventListener('input', () => {
       this._setUiScale(Number(d.uiScale.value), { silent: true });
@@ -1495,7 +1708,7 @@ class NeonScopeApp {
       if (midiColor) {
         const index = Number(midiColor.dataset.midiColor);
         const colors = Array.isArray(mod.options?.trackColors) ? mod.options.trackColors.slice() : [];
-        colors[index] = midiColor.value;
+        colors[index] = midiColor.dataset.color8 || midiColor.value;
         mod.options = { ...(mod.options || {}), trackColors: colors };
         this._persist();
         return;
@@ -1519,19 +1732,102 @@ class NeonScopeApp {
       let value;
       if (schema.type === 'toggle') value = !!control.checked;
       else if (schema.type === 'range') value = Number(control.value);
-      else value = control.value;
+      else if (schema.type === 'number') value = clamp(Number(control.value), schema.min ?? -99999, schema.max ?? 99999);
+      else if (schema.type === 'color') value = normalizeHexInput(control.dataset.color8 || control.value, schema.default);
+      else {
+        const maxLength = Number(schema.maxLength) || (schema.type === 'textarea' ? 2000 : (schema.type === 'password' ? 200 : 80));
+        value = String(control.value).slice(0, maxLength);
+      }
       mod.options = { ...(mod.options || {}), [key]: value };
+      if (key === 'channel' && mod.type === 'scope' && (value === 'L' || value === 'R' || value === 'BOTH')) {
+        const base = String(mod.title || MODULE_DEFS[mod.type].code).toUpperCase().replace(/\s*·\s*(L|R|BOTH)\s*$/, '');
+        mod.title = `${base} · ${value}`;
+        d.selectedName.textContent = mod.title;
+      }
       if (schema.type === 'range') {
         const output = d.moduleOptions.querySelector(`[data-opt-output="${key}"]`);
         if (output) output.textContent = key === 'midiOffset'
           ? `${value > 0 ? '+' : ''}${Math.round(value)} ms`
-          : `${Math.round(value)}${schema.unit || ''}`;
+          : `${this._formatStepValue(value, schema.step)}${schema.unit || ''}`;
       }
+      this._emitPluginEvent('options', { type: mod.type, id: mod.id, key, value, options: { ...(mod.options || {}) } });
       this._persist();
+    });
+    d.moduleOptions.addEventListener('change', async (e) => {
+      const fileInput = e.target.closest('[data-opt-image-file]');
+      if (!fileInput) return;
+      const mod = this._selected();
+      const file = fileInput.files?.[0];
+      if (!mod || !file) return;
+      const key = fileInput.dataset.optImageFile;
+      const pluginId = String(mod.type).includes(':') ? String(mod.type).split(':')[0] : '';
+      try {
+        const dataUrl = await this._imageFileToDataUrl(file);
+        const previous = mod.options?.[key];
+        if (previous) this._pluginAssetsApi(pluginId).remove(previous);
+        const ref = this._pluginAssetPut(pluginId, dataUrl);
+        mod.options = { ...(mod.options || {}), [key]: ref };
+        this._syncModuleOptions(mod);
+        this._emitPluginEvent('options', { type: mod.type, id: mod.id, key, value: ref, options: { ...mod.options } });
+        this._persist();
+        this._toast('图片已更新');
+      } catch (err) {
+        this._toast(`图片读取失败：${err.message}`, 'error', 4200);
+      } finally {
+        fileInput.value = '';
+      }
     });
     d.moduleOptions.addEventListener('click', (e) => {
       const mod = this._selected();
       if (!mod) return;
+      const reveal = e.target.closest('[data-opt-reveal]');
+      if (reveal) {
+        const input = d.moduleOptions.querySelector(`[data-opt-key="${CSS.escape(reveal.dataset.optReveal)}"]`);
+        if (input) {
+          const show = input.type === 'password';
+          input.type = show ? 'text' : 'password';
+          reveal.textContent = show ? '隐藏' : '显示';
+        }
+        return;
+      }
+      const pick = e.target.closest('[data-opt-image-pick]');
+      if (pick) {
+        d.moduleOptions.querySelector(`[data-opt-image-file="${CSS.escape(pick.dataset.optImagePick)}"]`)?.click();
+        return;
+      }
+      const clear = e.target.closest('[data-opt-image-clear]');
+      if (clear) {
+        const key = clear.dataset.optImageClear;
+        const pluginId = String(mod.type).includes(':') ? String(mod.type).split(':')[0] : '';
+        const ref = mod.options?.[key];
+        if (ref) this._pluginAssetsApi(pluginId).remove(ref);
+        const next = { ...(mod.options || {}) };
+        delete next[key];
+        mod.options = next;
+        this._syncModuleOptions(mod);
+        this._emitPluginEvent('options', { type: mod.type, id: mod.id, key, value: '', options: { ...mod.options } });
+        this._persist();
+        return;
+      }
+      const action = e.target.closest('[data-opt-action]');
+      if (action) {
+        const key = action.dataset.optAction;
+        const schema = (MODULE_OPTIONS[mod.type] || []).find((option) => option.key === key);
+        if (typeof schema?.onPress !== 'function') {
+          this._toast('该按钮没有绑定动作', 'error', 3200);
+          return;
+        }
+        const setOption = (optionKey, value) => {
+          mod.options = { ...(mod.options || {}), [optionKey]: value };
+          this._syncModuleOptions(mod);
+          this._emitPluginEvent('options', { type: mod.type, id: mod.id, key: optionKey, value, options: { ...mod.options } });
+          this._persist();
+        };
+        Promise.resolve()
+          .then(() => schema.onPress({ mod, options: { ...(mod.options || {}) }, setOption, toast: (message, tone) => this._toast(String(message), tone || 'info', 3200), app: this }))
+          .catch((err) => this._toast(String(err?.message || err), 'error', 4200));
+        return;
+      }
       const midi = (this.state.midiLayers || []).find((layer) => layer.id === mod.options?.midiId) || this.state.midi;
       const deleteTrack = e.target.closest('[data-midi-delete]');
       if (deleteTrack) {
@@ -1759,6 +2055,7 @@ class NeonScopeApp {
     });
 
     this._bindColorPickerUI();
+    this._bindAlphaColorInputs();
     this._bindShortcutUI();
     this._bindModuleMenuUI();
     this._bindWindowDrag();
@@ -1792,6 +2089,7 @@ class NeonScopeApp {
     this._renderLayoutSlotInfo();
     this.dom.pluginInstallGithub?.addEventListener('click', () => this._installPlugin('github'));
     this.dom.pluginInstallPnpm?.addEventListener('click', () => this._installPlugin('pnpm'));
+    this.dom.pluginCheckUpdates?.addEventListener('click', () => this._checkPluginUpdates());
     this.dom.pluginImportLocal?.addEventListener('click', () => this.dom.pluginFolder?.click());
     this.dom.pluginFolder?.addEventListener('change', () => {
       const files = Array.from(this.dom.pluginFolder.files || []);
@@ -1804,15 +2102,97 @@ class NeonScopeApp {
       this.dom.pluginStatus.textContent = '插件已重新加载';
     });
     this.dom.pluginList?.addEventListener('click', (e) => {
+      const reveal = e.target.closest('[data-plugin-reveal]');
+      if (reveal) {
+        const input = this.dom.pluginList.querySelector(`[data-plugin-key="${CSS.escape(reveal.dataset.pluginReveal)}"][data-plugin-id="${CSS.escape(reveal.dataset.pluginId || '')}"]`);
+        if (input) {
+          const show = input.type === 'password';
+          input.type = show ? 'text' : 'password';
+          reveal.textContent = show ? '隐藏' : '显示';
+        }
+        return;
+      }
+      const pick = e.target.closest('[data-plugin-image-pick]');
+      if (pick) {
+        this.dom.pluginList.querySelector(`[data-plugin-image-file="${CSS.escape(pick.dataset.pluginImagePick)}"][data-plugin-id="${CSS.escape(pick.dataset.pluginId || '')}"]`)?.click();
+        return;
+      }
+      const clear = e.target.closest('[data-plugin-image-clear]');
+      if (clear) {
+        const id = clear.dataset.pluginId;
+        const key = clear.dataset.pluginImageClear;
+        const values = this._pluginSettingsValues(id);
+        if (values[key]) this._pluginAssetsApi(id).remove(values[key]);
+        this._pluginSettingsSet(id, key, '');
+        this._pluginNotifySettingsChanged(id, key);
+        this._renderPluginManager();
+        return;
+      }
       const button = e.target.closest('[data-plugin-action]');
       if (!button) return;
       const id = button.dataset.pluginId;
+      if (button.dataset.pluginAction === 'settings') {
+        this._pluginSettingsOpenId = this._pluginSettingsOpenId === id ? null : id;
+        this._renderPluginManager();
+        return;
+      }
       if (button.dataset.pluginAction === 'remove') this._removePlugin(id);
       else if (button.dataset.pluginAction === 'toggle') this._togglePlugin(id);
       else if (button.dataset.pluginAction === 'reload') {
-        const record = this._pluginRecords().find((p) => p.id === id);
-        if (record) this._activatePlugin(record).then(() => this._renderPluginManager());
+        if (this._standaloneSettings) {
+          this._notifyPluginsChanged();
+          this.dom.pluginStatus.textContent = '已通知主窗口重载插件';
+          return;
+        }
+        this._reloadPlugin(id).then(() => this._renderPluginManager());
       }
+    });
+    const savePluginSetting = (input) => {
+      const id = input.dataset.pluginId;
+      const key = input.dataset.pluginKey;
+      const record = this._pluginRecords().find((item) => item.id === id);
+      const schema = this._pluginSettingsSchema(record).find((item) => item.key === key);
+      if (!schema) return;
+      let value;
+      if (schema.type === 'toggle') value = !!input.checked;
+      else if (schema.type === 'number' || schema.type === 'range') value = clamp(Number(input.value), schema.min ?? -99999, schema.max ?? 99999);
+      else if (schema.type === 'color') value = normalizeHexInput(input.dataset.color8 || input.value, schema.default);
+      else value = String(input.value).slice(0, Number(schema.maxLength) || (schema.type === 'textarea' ? 2000 : 200));
+      this._pluginSettingsSet(id, key, value);
+      this._pluginNotifySettingsChanged(id, key);
+      if (schema.type === 'range') {
+        const output = this.dom.pluginList.querySelector(`[data-plugin-output="${CSS.escape(key)}"][data-plugin-id="${CSS.escape(id)}"]`);
+        if (output) output.textContent = `${this._formatStepValue(value, schema.step)}${schema.unit || ''}`;
+      }
+    };
+    this.dom.pluginList?.addEventListener('input', (e) => {
+      const input = e.target.closest('[data-plugin-key]');
+      if (input) savePluginSetting(input);
+    });
+    this.dom.pluginList?.addEventListener('change', async (e) => {
+      const fileInput = e.target.closest('[data-plugin-image-file]');
+      if (fileInput) {
+        const file = fileInput.files?.[0];
+        const id = fileInput.dataset.pluginId;
+        const key = fileInput.dataset.pluginImageFile;
+        if (file) {
+          try {
+            const dataUrl = await this._imageFileToDataUrl(file);
+            const values = this._pluginSettingsValues(id);
+            if (values[key]) this._pluginAssetsApi(id).remove(values[key]);
+            const ref = this._pluginAssetPut(id, dataUrl);
+            this._pluginSettingsSet(id, key, ref);
+            this._pluginNotifySettingsChanged(id, key);
+            this._renderPluginManager();
+          } catch (err) {
+            this._toast(`图片读取失败：${err.message}`, 'error', 4200);
+          }
+        }
+        fileInput.value = '';
+        return;
+      }
+      const input = e.target.closest('[data-plugin-key]');
+      if (input) savePluginSetting(input);
     });
     this._renderPluginManager();
     this.dom.savePathInput.addEventListener('change', () => {
@@ -1824,6 +2204,23 @@ class NeonScopeApp {
       this.state.settings.exportPath = this.dom.exportPathInput.value.trim();
       this._notifyNativePaths();
       this._persist();
+    });
+    this.dom.autoSaveIntervalInput?.addEventListener('change', () => {
+      const value = clamp(Number(this.dom.autoSaveIntervalInput.value) || 360, 10, 86400);
+      this.state.settings.autoSaveInterval = Math.round(value);
+      this.dom.autoSaveIntervalInput.value = String(this.state.settings.autoSaveInterval);
+      this._persist();
+      this._scheduleAutoSave();
+      this._toast(`自动存档间隔 · ${this.state.settings.autoSaveInterval} 秒`, '', 2400);
+    });
+    this.dom.restoreAutosaveToggle?.addEventListener('change', () => {
+      this.state.settings.restoreAutosave = this.dom.restoreAutosaveToggle.checked;
+      this._persist();
+      this._toast(
+        this.state.settings.restoreAutosave ? '下次启动将恢复上一次自动存档' : '下次启动将不再恢复关闭时的状态',
+        'success',
+        3000,
+      );
     });
     this.dom.uiFont?.addEventListener('change', () => this._applyUiFont(this.dom.uiFont.value));
     this.dom.uiFontReset?.addEventListener('click', () => this._applyUiFont('default'));
@@ -1868,6 +2265,12 @@ class NeonScopeApp {
 
   _showConfirm(message, { title = '确认操作', confirmText = '确认恢复', cancelText = '取消' } = {}) {
     if (!this.dom.confirmModal) return Promise.resolve(false);
+    // A newer request supersedes a modal that is still waiting for an answer.
+    if (this._confirmResolve) {
+      const previous = this._confirmResolve;
+      this._confirmResolve = null;
+      previous(false);
+    }
     this.dom.confirmMessage.textContent = message;
     const titleEl = this.dom.confirmModal.querySelector('#confirmTitle');
     if (titleEl) titleEl.textContent = title;
@@ -1886,6 +2289,7 @@ class NeonScopeApp {
   _closeConfirm(value) {
     if (!this.dom.confirmModal || this.dom.confirmModal.classList.contains('hidden')) return;
     this.dom.confirmModal.classList.add('hidden');
+    if (value) this.sfx?.play('confirm');
     const resolve = this._confirmResolve;
     this._confirmResolve = null;
     if (resolve) resolve(!!value);
@@ -1917,7 +2321,13 @@ class NeonScopeApp {
     this._syncUpdateUI();
     this.dom.aboutDeveloperBtn?.addEventListener('click', () => this._openModal('developer'));
     this.dom.aboutRepositoryBtn?.addEventListener('click', () => {
-      this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization');
+      this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary');
+    });
+    this.dom.aboutAfdianBtn?.addEventListener('click', () => {
+      this._openExternal('https://afdian.com/a/tatsukini2333');
+    });
+    this.dom.aboutUnifansBtn?.addEventListener('click', () => {
+      this._openExternal('https://app.unifans.io/c/tatsukini2333');
     });
     this.dom.developerSiteBtn?.addEventListener('click', () => {
       this._openExternal('https://space.bilibili.com/3546631108561311');
@@ -1950,9 +2360,9 @@ class NeonScopeApp {
       {
         name: 'NEON//SCOPE（本程序）',
         copyright: 'Copyright © 2026 Tatsukini.',
-        license: '以 GNU General Public License v3.0 或更高版本发布（GPL-3.0-or-later）。',
-        source: 'https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization',
-        doc: 'https://www.gnu.org/licenses/gpl-3.0.html',
+        license: '以 GNU Affero General Public License v3.0 或更高版本发布（AGPL-3.0-or-later）。通过网络提供修改后的版本时，须向使用者提供对应源代码。',
+        source: 'https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary',
+        doc: 'https://www.gnu.org/licenses/agpl-3.0.html',
       },
       {
         name: '.NET Runtime / Windows Forms / ASP.NET Core',
@@ -2019,7 +2429,7 @@ class NeonScopeApp {
   }
 
   _currentChannel() {
-    return APP_CHANNELS[this.state.settings.updateChannel] || APP_CHANNELS.stable;
+    return APP_CHANNELS[this.state.settings.updateChannel] || APP_CHANNELS.canary;
   }
 
   _channelRisks(target) {
@@ -2034,7 +2444,7 @@ class NeonScopeApp {
       items.push({ tone: 'fatal', text: 'Canary 包含测试中的功能，可能崩溃或影响正在进行的导出。' });
       items.push({ tone: 'warn', text: '插件可能依赖即将变化的 API，升级前建议确认插件兼容性。' });
     }
-    items.push({ tone: 'warn', text: '切换会下载约 90 MB 的安装包并重启应用；自动更新与其它本机设置会保留。' });
+    items.push({ tone: 'warn', text: '切换会下载约 90 MB 的安装包并重启应用；自动更新、插件与其它本机设置会保留。' });
     items.push({ tone: 'warn', text: 'GitHub 下载可能受网络或接口限流影响；失败时可用发布页手动下载。' });
     return items;
   }
@@ -2043,7 +2453,9 @@ class NeonScopeApp {
     const headers = { Accept: 'application/vnd.github+json' };
     let response = null;
     try { response = await fetch(url, { cache: 'no-store', headers }); } catch { response = null; }
-    if (!response) throw new Error('无法连接 GitHub，请检查网络或系统代理');
+    if (!response || !response.ok) {
+      response = await this._pluginProxyFetch(url, { headers, timeout: 20000 });
+    }
     if (!response.ok) {
       if (response.status === 404) throw new Error('目标通道还没有发布版本');
       throw new Error(response.status === 403 || response.status === 429
@@ -2056,7 +2468,7 @@ class NeonScopeApp {
   }
 
   async _channelLatestRelease(channelId) {
-    const channel = APP_CHANNELS[channelId] || APP_CHANNELS.stable;
+    const channel = APP_CHANNELS[channelId] || APP_CHANNELS.canary;
     const release = await this._githubJson(`https://api.github.com/repos/${channel.repo}/releases/latest`);
     if (typeof release.tag_name !== 'string') throw new Error('目标通道还没有发布版本');
     return release;
@@ -2071,7 +2483,9 @@ class NeonScopeApp {
         button.setAttribute('aria-pressed', button.dataset.channel === channel.id ? 'true' : 'false');
       }
     }
-    if (this.dom.updateChannelHint) this.dom.updateChannelHint.textContent = `${channel.label}：${channel.summary}`;
+    if (this.dom.updateChannelHint) {
+      this.dom.updateChannelHint.textContent = `${channel.label}：${channel.summary}`;
+    }
   }
 
   _requestChannelSwitch(target) {
@@ -2242,6 +2656,8 @@ class NeonScopeApp {
         return;
       }
       if (auto && !sameBuildChannel) {
+        // The channel preference changed but the switch has not been installed yet;
+        // never auto-replace the running channel in the background.
         status(`已选择${channel.label}通道，请手动检查更新完成切换`);
         return;
       }
@@ -2332,24 +2748,6 @@ class NeonScopeApp {
     this._appUpdateDownloadingTag = '';
     if (this.dom.updateStatusText) this.dom.updateStatusText.textContent = `更新失败：${message}`;
     this._toast(`更新失败：${message}`, 'error', 5200);
-  }
-
-  _notifyChannelMigration() {
-    let record = null;
-    try { record = JSON.parse(safeRead(CHANNEL_SWITCH_KEY) || 'null'); } catch { record = null; }
-    if (!record || record.notified) return;
-    if (Date.now() - Number(record.at || 0) > 60 * 60 * 1000) {
-      record.notified = true;
-      safeStore(CHANNEL_SWITCH_KEY, JSON.stringify(record));
-      return;
-    }
-    record.notified = true;
-    safeStore(CHANNEL_SWITCH_KEY, JSON.stringify(record));
-    const channel = APP_CHANNELS[record.to];
-    const backup = record.backupPath ? ` · 旧工程备份：${record.backupPath}` : '';
-    setTimeout(() => {
-      this._toast(`已切换到${channel ? channel.label : record.to}通道${backup}`, 'info', 7000);
-    }, 1800);
   }
 
   _openStageWindow() {
@@ -3033,6 +3431,7 @@ class NeonScopeApp {
     const raw = ratio * (this._tlDuration || 0);
     const t = this._timelineSnap ? Math.round(raw * 10) / 10 : raw;
     this.audio.seek(t);
+    this._emitPluginEvent('transport', this._transportSnapshot());
     this._updateTransport(t);
     this._syncTimelinePlayhead(t);
   }
@@ -3043,6 +3442,7 @@ class NeonScopeApp {
 
   _selectTimelineCue(id) {
     this._tlSelectedId = id;
+    this._lastSelectionKind = 'cue';
     this._syncTimelineSelection();
     for (const bar of this.dom.timelineLanes?.querySelectorAll('.tl-bar') || []) {
       bar.classList.toggle('selected', bar.dataset.cueId === id);
@@ -3402,13 +3802,14 @@ class NeonScopeApp {
         info: this.state.info,
         midi: this.state.midi,
         midiLayers: this.state.midiLayers,
+        drumBoard: this.state.drumBoard,
         animationCues: this.state.animationCues,
         exportSettings: this.exportSettings,
       },
     };
   }
 
-  async _buildArchivePackage() {
+  async _buildArchivePackage({ filename = null } = {}) {
     const archive = this._buildArchive();
     const files = [];
     const encoder = new TextEncoder();
@@ -3447,17 +3848,31 @@ class NeonScopeApp {
     const bytes = await createZip(files);
     return {
       bytes,
-      filename: `${sanitizeFilename(this.audio.track?.name || 'neon-scope')}-${new Date().toISOString().slice(0, 10)}.NEON`,
+      filename: filename || `${sanitizeFilename(this.audio.track?.name || 'neon-scope')}-${new Date().toISOString().slice(0, 10)}.NEON`,
     };
   }
 
-  async _saveArchive({ as = false } = {}) {
+  async _saveArchive({ as = false, filename = null } = {}) {
     try {
+      if (this._standaloneSettings) {
+        if (this._isNative) {
+          window.chrome.webview.postMessage({ action: 'save-archive-request' });
+          this._toast('已请求主窗口保存存档…', 'success', 2600);
+        } else {
+          this._toast('请在主窗口保存工程存档', '', 3000);
+        }
+        return false;
+      }
+      if (!this.audioAsset?.bytes?.byteLength) {
+        this._toast('当前没有载入音频，本次存档不会包含音频轨道', '', 4200);
+      }
       this._toast('正在打包 .NEON 工程…', 'info', 2200);
-      const { bytes, filename } = await this._buildArchivePackage();
+      const pack = await this._buildArchivePackage({ filename });
+      const bytes = pack.bytes;
+      const targetName = pack.filename;
       if (this._isNative) {
         try {
-          const params = new URLSearchParams({ filename, folder: this.state.settings.savePath || '' });
+          const params = new URLSearchParams({ filename: targetName, folder: this.state.settings.savePath || '' });
           const response = await fetch(`/api/save-archive?${params.toString()}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/zip' },
@@ -3465,33 +3880,38 @@ class NeonScopeApp {
           });
           const result = await response.json().catch(() => ({}));
           if (!response.ok || !result.ok) throw new Error(result.message || `HTTP ${response.status}`);
-          this._toast(`存档已保存 · ${result.path || filename}`, 'success', 4200);
-          return;
+          this._toast(`存档已保存 · ${result.path || targetName}`, 'success', 4200);
+          return true;
         } catch (err) {
           console.warn('Native archive save failed:', err);
+          // A named archive is part of a destructive flow: never fall back to a
+          // download that the caller cannot verify.
+          if (filename) throw err;
         }
       }
       try {
         if (window.showSaveFilePicker) {
           const handle = await window.showSaveFilePicker({
-            suggestedName: filename,
+            suggestedName: targetName,
             types: [{ description: 'NEON//SCOPE 工程存档', accept: { 'application/zip': ['.NEON'] } }],
           });
           const writable = await handle.createWritable();
           await writable.write(bytes);
           await writable.close();
           this._toast(`存档已保存 · ${handle.name}`, 'success', 3600);
-          return;
+          return true;
         }
       } catch (err) {
         if (err?.name !== 'AbortError') console.warn('Archive save failed:', err);
-        if (err?.name === 'AbortError') return;
+        if (err?.name === 'AbortError') return false;
       }
-      downloadBlob(new Blob([bytes], { type: 'application/zip' }), filename);
+      downloadBlob(new Blob([bytes], { type: 'application/zip' }), targetName);
       this._toast('存档已下载', 'success');
+      return true;
     } catch (err) {
       console.error(err);
       this._toast(`存档保存失败：${err.message}`, 'error', 5200);
+      return false;
     }
   }
 
@@ -3530,6 +3950,363 @@ class NeonScopeApp {
     safeStore(PLUGINS_KEY, JSON.stringify(records));
   }
 
+  _readPluginJson(prefix, id) {
+    try {
+      const parsed = JSON.parse(safeRead(prefix + id) || 'null');
+      return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  _writePluginJson(prefix, id, value) {
+    if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0) {
+      safeStore(prefix + id, '');
+      return;
+    }
+    safeStore(prefix + id, JSON.stringify(value));
+  }
+
+  _pluginSettingsSchema(record) {
+    return Array.isArray(record?.settingsSchema)
+      ? record.settingsSchema.filter((item) => item && item.key)
+      : [];
+  }
+
+  _pluginSettingsSchemaShape(schema) {
+    const allowed = ['toggle', 'select', 'color', 'number', 'range', 'text', 'textarea', 'password', 'image'];
+    return (Array.isArray(schema) ? schema : [])
+      .filter((item) => item && item.key)
+      .slice(0, 32)
+      .map((item) => {
+        const type = allowed.includes(item.type) ? item.type : 'text';
+        const out = {
+          key: String(item.key).slice(0, 48),
+          label: String(item.label || item.key).slice(0, 64),
+          type,
+          default: item.default ?? '',
+          help: item.help ? String(item.help).slice(0, 200) : '',
+          placeholder: item.placeholder ? String(item.placeholder).slice(0, 120) : '',
+          maxLength: clamp(Number(item.maxLength) || (type === 'textarea' ? 2000 : (type === 'password' ? 200 : 80)), 1, 4000),
+          rows: clamp(Number(item.rows) || 3, 2, 10),
+        };
+        if (Number.isFinite(Number(item.min))) out.min = Number(item.min);
+        if (Number.isFinite(Number(item.max))) out.max = Number(item.max);
+        if (Number.isFinite(Number(item.step))) out.step = Number(item.step);
+        if (Array.isArray(item.options)) {
+          out.options = item.options.slice(0, 64).map(([value, label]) => [String(value), String(label ?? value).slice(0, 80)]);
+        }
+        return out;
+      });
+  }
+
+  _dispatchPluginSettings(pluginId, key = '') {
+    const handlers = this._pluginEventMap?.get(pluginId)?.get('settings');
+    if (!handlers?.size) return;
+    const values = this._pluginSettingsValues(pluginId);
+    for (const handler of handlers) {
+      try { handler({ plugin: pluginId, key, value: key ? values[key] : { ...values } }); }
+      catch (err) { console.warn('[NEON//SCOPE] Plugin settings handler failed:', err); }
+    }
+  }
+
+  _pluginNotifySettingsChanged(pluginId, key) {
+    if (!this._isNative) return;
+    try {
+      window.chrome.webview.postMessage({ action: 'plugin-settings-changed', id: pluginId, key: String(key || '') });
+    } catch { /* bridge is optional */ }
+  }
+
+  _pluginSettingsValues(id) {
+    return this._readPluginJson(PLUGIN_SETTINGS_PREFIX, id) || {};
+  }
+
+  _pluginSettingsSet(id, key, value) {
+    const values = this._pluginSettingsValues(id);
+    if (value === undefined || value === null || value === '') delete values[key];
+    else values[key] = value;
+    this._writePluginJson(PLUGIN_SETTINGS_PREFIX, id, values);
+    return values;
+  }
+
+  _pluginDataApi(id) {
+    const read = () => this._readPluginJson(PLUGIN_DATA_PREFIX, id) || {};
+    const write = (data) => this._writePluginJson(PLUGIN_DATA_PREFIX, id, data);
+    return {
+      get: (key, fallback = null) => {
+        const data = read();
+        return Object.prototype.hasOwnProperty.call(data, key) ? data[key] : fallback;
+      },
+      set: (key, value) => {
+        if (typeof key !== 'string' || !key) throw new Error('storage.set 需要字符串 key');
+        const text = JSON.stringify(value);
+        if (text && text.length > PLUGIN_DATA_MAX_CHARS) throw new Error('storage 值过大（上限 128 KB）');
+        const data = read();
+        data[key] = value === undefined ? null : value;
+        write(data);
+      },
+      delete: (key) => {
+        const data = read();
+        delete data[key];
+        write(data);
+      },
+      clear: () => write({}),
+      keys: () => Object.keys(read()),
+    };
+  }
+
+  _pluginAssetStore(id) {
+    return this._readPluginJson(PLUGIN_ASSET_PREFIX, id) || {};
+  }
+
+  _pluginAssetDataUrl(id, ref) {
+    if (typeof ref !== 'string' || !ref) return '';
+    const asset = this._pluginAssetStore(id)[ref];
+    return typeof asset === 'string' && asset.startsWith('data:') ? asset : '';
+  }
+
+  _imageFileToDataUrl(file, { max = 512, quality = 0.84 } = {}) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('无法读取文件'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('不是有效的图片'));
+        img.onload = () => {
+          const iw = img.naturalWidth || img.width;
+          const ih = img.naturalHeight || img.height;
+          const scale = Math.min(1, max / Math.max(iw, ih));
+          const w = Math.max(1, Math.round(iw * scale));
+          const h = Math.max(1, Math.round(ih * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const png = /^image\/(png|webp)$/i.test(String(file.type || ''));
+          resolve(canvas.toDataURL(png ? 'image/png' : 'image/jpeg', quality));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  _pluginAssetPut(id, dataUrl, meta = {}) {
+    const text = String(dataUrl || '');
+    if (!/^data:image\/(png|jpeg|webp);base64,/i.test(text)) throw new Error('只支持 PNG / JPEG / WebP 图片');
+    if (text.length > PLUGIN_ASSET_MAX_BYTES) throw new Error('图片过大（上限约 2 MB）');
+    const assets = this._pluginAssetStore(id);
+    const ref = meta.id && /^[a-z0-9_-]{1,48}$/i.test(meta.id)
+      ? meta.id
+      : `img_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    assets[ref] = text;
+    this._writePluginJson(PLUGIN_ASSET_PREFIX, id, assets);
+    this._pluginAssetImages?.delete(`${id}:${ref}`);
+    return ref;
+  }
+
+  _pluginAssetImage(id, ref) {
+    this._pluginAssetImages = this._pluginAssetImages || new Map();
+    const cacheKey = `${id}:${ref}`;
+    const cached = this._pluginAssetImages.get(cacheKey);
+    if (cached) return cached.complete && cached.naturalWidth ? cached : null;
+    const dataUrl = this._pluginAssetDataUrl(id, ref);
+    if (!dataUrl) return null;
+    const img = new Image();
+    img.onload = () => this.visualizer?.syncOverlay();
+    img.src = dataUrl;
+    this._pluginAssetImages.set(cacheKey, img);
+    return null;
+  }
+
+  _pluginAssetsApi(id) {
+    return {
+      put: (dataUrl, meta) => this._pluginAssetPut(id, dataUrl, meta || {}),
+      get: (ref) => this._pluginAssetDataUrl(id, ref) || null,
+      image: (ref) => this._pluginAssetImage(id, ref),
+      remove: (ref) => {
+        const assets = this._pluginAssetStore(id);
+        if (!Object.prototype.hasOwnProperty.call(assets, ref)) return false;
+        delete assets[ref];
+        this._writePluginJson(PLUGIN_ASSET_PREFIX, id, assets);
+        this._pluginAssetImages?.delete(`${id}:${ref}`);
+        return true;
+      },
+    };
+  }
+
+  _pluginPermissions(record) {
+    const declared = record?.manifest?.permissions;
+    return Array.isArray(declared) ? declared.map((item) => String(item)) : null;
+  }
+
+  _pluginCan(record, permission) {
+    const declared = this._pluginPermissions(record);
+    return Array.isArray(declared) && declared.includes(permission);
+  }
+
+  _requirePluginPermission(record, permission, apiName) {
+    if (this._pluginCan(record, permission)) return;
+    throw new Error(`${apiName} 需要在 plugin.json 的 permissions 中声明 "${permission}"`);
+  }
+
+  _pluginEvents(pluginId) {
+    this._pluginEventMap = this._pluginEventMap || new Map();
+    let events = this._pluginEventMap.get(pluginId);
+    if (!events) {
+      events = new Map();
+      this._pluginEventMap.set(pluginId, events);
+    }
+    return events;
+  }
+
+  _pluginOn(pluginId, event, handler) {
+    if (typeof handler !== 'function') throw new Error('on() 需要回调函数');
+    const events = this._pluginEvents(pluginId);
+    if (!events.has(event)) events.set(event, new Set());
+    events.get(event).add(handler);
+    return () => events.get(event)?.delete(handler);
+  }
+
+  _emitPluginEvent(event, payload) {
+    if (!this._pluginEventMap) return;
+    for (const events of this._pluginEventMap.values()) {
+      const handlers = events.get(event);
+      if (!handlers?.size) continue;
+      for (const handler of handlers) {
+        try { handler(payload); } catch (err) { console.warn('[NEON//SCOPE] Plugin event handler failed:', err); }
+      }
+    }
+  }
+
+  _transportSnapshot() {
+    return {
+      playing: Boolean(this.audio?.playing),
+      time: Number(this.audio?.getTime?.()) || 0,
+      duration: Number(this.audio?.duration) || 0,
+      bpm: Number(this.state?.bpm) || Number(this.state?.basicInfo?.bpm) || 0,
+      loop: Boolean(this.state?.settings?.loop),
+    };
+  }
+
+  _pluginImageFromUrl(src) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      if (/^https?:/i.test(src)) img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('图片加载失败'));
+      img.src = src;
+    });
+  }
+
+  async _pluginLoadImage(record, src, { timeout = 15000 } = {}) {
+    const url = String(src || '');
+    if (!url) throw new Error('loadImage 需要 url 或 data URL');
+    if (/^https?:/i.test(url)) this._requirePluginPermission(record, 'network', 'loadImage');
+    this._pluginImageCache = this._pluginImageCache || new Map();
+    if (this._pluginImageCache.has(url)) return this._pluginImageCache.get(url);
+    try {
+      const img = await this._pluginImageFromUrl(url);
+      this._pluginImageCache.set(url, img);
+      return img;
+    } catch (err) {
+      if (!/^https?:/i.test(url)) throw err;
+      const res = await this._pluginProxyFetch(url, { timeout, binary: true });
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      try {
+        const img = await this._pluginImageFromUrl(objectUrl);
+        this._pluginImageCache.set(url, img);
+        return img;
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+      }
+    }
+  }
+
+  _normalizeProxyHeaders(headers) {
+    const out = {};
+    if (!headers) return out;
+    const entries = headers instanceof Headers
+      ? Array.from(headers.entries())
+      : (Array.isArray(headers) ? headers : Object.entries(headers));
+    for (const [key, value] of entries) {
+      if (key === undefined || value === undefined) continue;
+      out[String(key)] = String(value);
+    }
+    return out;
+  }
+
+  async _pluginProxyFetch(url, { method = 'GET', headers = null, body = null, timeout = 15000, binary = false } = {}) {
+    if (typeof body === 'string' || body === undefined || body === null) {
+      // plain payloads only
+    } else {
+      throw new Error('代理回退只支持字符串 body');
+    }
+    const payload = {
+      url: String(url),
+      method: String(method || 'GET').toUpperCase(),
+      headers: this._normalizeProxyHeaders(headers),
+      body: typeof body === 'string' ? body : null,
+      timeoutMs: clamp(Number(timeout) || 15000, 1000, 60000),
+      binary: Boolean(binary),
+    };
+    const res = await fetch('/api/net-proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error(`代理请求失败 HTTP ${res.status}`);
+    const data = await res.json().catch(() => null);
+    if (!data || data.error) throw new Error(data?.error || '代理返回无效数据');
+    let responseBody = data.text ?? '';
+    if (data.base64) {
+      const raw = atob(data.base64);
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+      responseBody = bytes;
+    }
+    const status = clamp(Number(data.status) || 200, 200, 599);
+    return new Response(responseBody, {
+      status,
+      statusText: data.statusText || '',
+      headers: data.headers || {},
+    });
+  }
+
+  async _pluginNetFetch(record, url, options = {}) {
+    this._requirePluginPermission(record, 'network', 'net.fetch');
+    const timeout = clamp(Number(options.timeout) || 15000, 1000, 60000);
+    const { timeout: _ignored, proxy, ...init } = options;
+    const target = String(url || '');
+    if (!/^https?:\/\//i.test(target) && !target.startsWith('/')) throw new Error('net.fetch 只支持 http(s) 或同源路径');
+    if (!proxy) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeout);
+      try {
+        return await fetch(target, { ...init, cache: 'no-store', signal: controller.signal });
+      } catch (err) {
+        // fall through to the host proxy
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    return this._pluginProxyFetch(target, { ...init, timeout, binary: Boolean(options.binary) });
+  }
+
+  _clearPluginScopedData(id) {
+    safeStore(PLUGIN_SETTINGS_PREFIX + id, '');
+    safeStore(PLUGIN_DATA_PREFIX + id, '');
+    safeStore(PLUGIN_ASSET_PREFIX + id, '');
+    this._pluginEventMap?.delete(id);
+    if (this._pluginAssetImages) {
+      for (const key of [...this._pluginAssetImages.keys()]) {
+        if (key.startsWith(`${id}:`)) this._pluginAssetImages.delete(key);
+      }
+    }
+  }
+
   _validPluginName(name) {
     const id = String(name || '').trim().toLowerCase();
     return id.startsWith(PLUGIN_PREFIX) && id.length > PLUGIN_PREFIX.length;
@@ -3546,19 +4323,63 @@ class NeonScopeApp {
       this.dom.pluginList.innerHTML = '<div class="plugin-empty">还没有安装插件 · 从 GitHub 或 PNPM 安装</div>';
       return;
     }
-    this.dom.pluginList.innerHTML = records.map((plugin) => `
+    this.dom.pluginList.innerHTML = records.map((plugin) => {
+      const settings = this._pluginSettingsSchema(plugin);
+      const open = this._pluginSettingsOpenId === plugin.id;
+      return `
       <div class="plugin-card">
         <div class="plugin-card-main">
           <div class="plugin-card-name">${this._esc(plugin.name)} <em>v${this._esc(plugin.version)}</em> <em>${plugin.enabled ? 'ENABLED' : 'DISABLED'}</em></div>
           <div class="plugin-card-meta" title="${this._esc(plugin.source)}">${this._esc(plugin.source)}</div>
-          <div class="plugin-card-meta">${this._esc(plugin.lastError || `${plugin.moduleCount || 0} 个模块`)}</div>
+          <div class="plugin-card-meta">${this._esc(plugin.lastError || `${plugin.moduleCount || 0} 个模块${plugin.codeHash ? ` · CODE ${plugin.codeHash.slice(0, 8)}` : ''}`)}</div>
         </div>
         <div class="plugin-card-actions">
+          ${settings.length ? `<button class="mini-action" data-plugin-action="settings" data-plugin-id="${this._esc(plugin.id)}">${open ? '收起' : '设置'}</button>` : ''}
           <button class="mini-action" data-plugin-action="toggle" data-plugin-id="${this._esc(plugin.id)}">${plugin.enabled ? '停用' : '启用'}</button>
           <button class="mini-action" data-plugin-action="reload" data-plugin-id="${this._esc(plugin.id)}">重载</button>
           <button class="mini-action" data-plugin-action="remove" data-plugin-id="${this._esc(plugin.id)}">卸载</button>
         </div>
-      </div>`).join('');
+      </div>${open ? this._renderPluginSettingsPanel(plugin, settings) : ''}`;
+    }).join('');
+  }
+
+  _renderPluginSettingsPanel(plugin, schema) {
+    const values = this._pluginSettingsValues(plugin.id);
+    const fields = schema.map((option) => {
+      const raw = Object.prototype.hasOwnProperty.call(values, option.key) ? values[option.key] : option.default;
+      const help = option.help ? `<small class="plugin-setting-help">${this._esc(option.help)}</small>` : '';
+      if (option.type === 'toggle') {
+        return `<label class="check-row compact"><input type="checkbox" data-plugin-id="${this._esc(plugin.id)}" data-plugin-key="${option.key}" ${raw ? 'checked' : ''}/><span>${this._esc(option.label)}</span></label>${help}`;
+      }
+      if (option.type === 'select') {
+        const opts = (option.options || []).map(([value, label]) => `<option value="${this._esc(value)}" ${String(raw) === String(value) ? 'selected' : ''}>${this._esc(label)}</option>`).join('');
+        return `<label class="module-option-field"><span>${this._esc(option.label)}</span><select data-plugin-id="${this._esc(plugin.id)}" data-plugin-key="${option.key}">${opts}</select></label>${help}`;
+      }
+      if (option.type === 'color') {
+        return `<label class="module-option-field module-option-color"><span>${this._esc(option.label)}</span><input type="color" data-plugin-id="${this._esc(plugin.id)}" data-plugin-key="${option.key}" ${this._colorInputAttrs(raw, option.default)} /></label>${help}`;
+      }
+      if (option.type === 'number' || option.type === 'range') {
+        if (option.type === 'range') {
+          const output = `${this._formatStepValue(Number(raw) || 0, option.step)}${option.unit || ''}`;
+          return `<div class="field-row module-option-range"><label class="field-label">${this._esc(option.label)} <output data-plugin-output="${option.key}" data-plugin-id="${this._esc(plugin.id)}">${output}</output></label><input type="range" data-plugin-id="${this._esc(plugin.id)}" data-plugin-key="${option.key}" min="${option.min ?? 0}" max="${option.max ?? 100}" step="${option.step ?? 1}" value="${Number(raw) || 0}" /></div>${help}`;
+        }
+        return `<label class="module-option-field"><span>${this._esc(option.label)}</span><input type="number" data-plugin-id="${this._esc(plugin.id)}" data-plugin-key="${option.key}" min="${option.min ?? ''}" max="${option.max ?? ''}" step="${option.step ?? 'any'}" value="${Number(raw)}" /></label>${help}`;
+      }
+      if (option.type === 'textarea') {
+        return `<label class="module-option-field module-option-textarea"><span>${this._esc(option.label)}</span><textarea data-plugin-id="${this._esc(plugin.id)}" data-plugin-key="${option.key}" rows="${option.rows || 3}" maxlength="${option.maxLength || 2000}" placeholder="${this._esc(option.placeholder || '')}">${this._esc(String(raw ?? ''))}</textarea></label>${help}`;
+      }
+      if (option.type === 'image') {
+        const dataUrl = this._pluginAssetDataUrl(plugin.id, String(raw ?? ''));
+        return `<div class="module-option-field module-option-image"><span>${this._esc(option.label)}</span><div class="opt-image-row">${dataUrl ? `<img src="${dataUrl}" alt="" />` : '<span class="opt-image-empty">未选择图片</span>'}<button type="button" class="mini-action" data-plugin-image-pick="${option.key}" data-plugin-id="${this._esc(plugin.id)}">选择图片…</button>${dataUrl ? `<button type="button" class="mini-action" data-plugin-image-clear="${option.key}" data-plugin-id="${this._esc(plugin.id)}">清除</button>` : ''}<input type="file" accept="image/png,image/jpeg,image/webp" data-plugin-image-file="${option.key}" data-plugin-id="${this._esc(plugin.id)}" hidden /></div></div>${help}`;
+      }
+      const type = option.type === 'password' ? 'password' : 'text';
+      return `<label class="module-option-field${type === 'password' ? ' module-option-password' : ''}"><span>${this._esc(option.label)}</span><span class="opt-secret"><input type="${type}" data-plugin-id="${this._esc(plugin.id)}" data-plugin-key="${option.key}" value="${this._esc(String(raw ?? ''))}" maxlength="${option.maxLength || 80}" placeholder="${this._esc(option.placeholder || '')}" autocomplete="off" />${type === 'password' ? `<button type="button" class="mini-action" data-plugin-reveal="${option.key}" data-plugin-id="${this._esc(plugin.id)}">显示</button>` : ''}</span></label>${help}`;
+    }).join('');
+    return `<div class="plugin-settings-panel">
+      <div class="plugin-settings-title">插件设置 · ${this._esc(plugin.name)}</div>
+      ${fields}
+      <p class="plugin-settings-note">这些值只保存在本机，不写入 .NEON 工程；卸载插件时会一并清除。</p>
+    </div>`;
   }
 
   async _fetchPluginText(url) {
@@ -3574,7 +4395,69 @@ class NeonScopeApp {
     if (!this._validPluginName(name)) throw new Error(`插件名必须以 ${PLUGIN_PREFIX} 开头`);
     const entry = String(manifest.entry || 'index.js');
     if (entry.includes('..') || entry.startsWith('/') || entry.startsWith('\\')) throw new Error('entry 必须位于插件根目录');
-    return { ...manifest, name, entry };
+    const declared = Array.isArray(manifest.permissions) ? manifest.permissions.map((item) => String(item)) : [];
+    const permissions = declared.filter((item) => PLUGIN_ALLOWED_PERMISSIONS.includes(item));
+    const unknownPermissions = declared.filter((item) => !PLUGIN_ALLOWED_PERMISSIONS.includes(item));
+    return { ...manifest, name, entry, permissions, unknownPermissions };
+  }
+
+  async _confirmPluginPermissions(manifest) {
+    const perms = (manifest.permissions || []).filter((item) => item !== 'modules');
+    if (!perms.length) return true;
+    const labels = {
+      network: '访问网络（net.fetch / loadImage）',
+      storage: '在本机保存插件数据',
+      assets: '在本机保存图片资源',
+      clipboard: '写入剪贴板',
+      openExternal: '打开外部链接',
+    };
+    const text = `插件「${manifest.name}」请求：${perms.map((item) => labels[item] || item).join('；')}。只安装可信插件，继续吗？`;
+    return this._showConfirm(text, { title: '插件权限', confirmText: '安装', cancelText: '取消' });
+  }
+
+  async _fetchGithubRef(owner, repo, branch) {
+    try {
+      const res = await fetch(
+        `https://api.github.com/repos/${owner}/${repo}/git/ref/heads/${encodeURIComponent(branch)}?t=${Date.now()}`,
+        { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+      if (!res.ok) return '';
+      const data = await res.json().catch(() => null);
+      return data?.object?.sha || '';
+    } catch {
+      return '';
+    }
+  }
+
+  async _fetchGithubFile(owner, repo, ref, filePath) {
+    const clean = String(filePath || '').replace(/^\.?\//, '');
+    const encoded = clean.split('/').map((part) => encodeURIComponent(part)).join('/');
+    // A commit SHA is immutable and raw serves it without CDN staleness, so
+    // pinned reads skip the API entirely (the 60/hr unauthenticated quota is
+    // shared by every Contents request).
+    if (/^[0-9a-f]{40}$/i.test(String(ref || ''))) {
+      const pinned = await fetch(`https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${encoded}`, { cache: 'force-cache', headers: { Accept: 'text/plain, */*' } });
+      if (!pinned.ok) throw new Error(`下载失败 HTTP ${pinned.status}`);
+      return pinned.text();
+    }
+    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}&t=${Date.now()}`;
+    try {
+      const res = await fetch(apiUrl, {
+        cache: 'no-store',
+        headers: { Accept: 'application/vnd.github.raw' },
+      });
+      if (res.ok) return await res.text();
+      // 403 / 429 is the unauthenticated rate limit; fall back to raw.
+      if (res.status !== 403 && res.status !== 429) throw new Error(`下载失败 HTTP ${res.status}`);
+      this._githubApiLimited = true;
+    } catch (err) {
+      if (err?.message?.startsWith('下载失败')) throw err;
+    }
+    // raw.githubusercontent ignores query strings for caching, so only use it
+    // as a best-effort fallback when the Contents API is rate limited.
+    const rawUrl = `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${encoded}?t=${Date.now()}`;
+    const res = await fetch(rawUrl, { cache: 'reload', headers: { Accept: 'text/plain, */*' } });
+    if (!res.ok) throw new Error(`下载失败 HTTP ${res.status}`);
+    return res.text();
   }
 
   async _fetchGithubPlugin(raw) {
@@ -3585,17 +4468,38 @@ class NeonScopeApp {
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(text)) throw new Error('请输入 owner/repo 或 GitHub 仓库地址');
     const [owner, repo] = text.split('/');
     if (!this._validPluginName(repo)) throw new Error(`仓库名必须以 ${PLUGIN_PREFIX} 开头`);
-    const info = await fetch(`https://api.github.com/repos/${owner}/${repo}`, { cache: 'no-store' }).then(async (res) => {
-      if (!res.ok) throw new Error(`GitHub 仓库不存在或不可访问 HTTP ${res.status}`);
-      return res.json();
-    });
-    if (!this._validPluginName(info.name)) throw new Error(`仓库名必须以 ${PLUGIN_PREFIX} 开头`);
-    const branch = info.default_branch || 'main';
-    const base = `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/`;
-    const manifest = this._validatePluginManifest(JSON.parse(await this._fetchPluginText(`${base}plugin.json`)), info.name);
-    if (!manifest.repository) manifest.repository = info.html_url;
-    const code = await this._fetchPluginText(`${base}${manifest.entry}`);
-    return { manifest, code, source: `github:${owner}/${repo}`, version: manifest.version || info.default_branch || '0.0.0' };
+    let ref = '';
+    for (const branch of ['main', 'master']) {
+      ref = await this._fetchGithubRef(owner, repo, branch);
+      if (ref) break;
+    }
+    const candidates = ref ? [ref] : ['main', 'master'];
+    let manifest = null;
+    let code = '';
+    let lastError = null;
+    for (const candidate of candidates) {
+      try {
+        manifest = this._validatePluginManifest(
+          JSON.parse(await this._fetchGithubFile(owner, repo, candidate, 'plugin.json')), repo);
+        code = await this._fetchGithubFile(owner, repo, candidate, manifest.entry);
+        lastError = null;
+        break;
+      } catch (err) {
+        manifest = null;
+        lastError = err;
+      }
+    }
+    if (!manifest) {
+      throw lastError || new Error(`无法读取 ${owner}/${repo} 的插件清单`);
+    }
+    if (!manifest.repository) manifest.repository = `https://github.com/${owner}/${repo}`;
+    return {
+      manifest,
+      code,
+      source: `github:${owner}/${repo}`,
+      version: manifest.version || '0.0.0',
+      pinned: Boolean(ref),
+    };
   }
 
   async _fetchPnpmPlugin(raw) {
@@ -3619,6 +4523,13 @@ class NeonScopeApp {
     try {
       this.dom.pluginStatus.textContent = '正在下载并校验插件…';
       const data = kind === 'github' ? await this._fetchGithubPlugin(raw) : await this._fetchPnpmPlugin(raw);
+      if (!(await this._confirmPluginPermissions(data.manifest))) {
+        this.dom.pluginStatus.textContent = '已取消安装';
+        return;
+      }
+      if (data.manifest.unknownPermissions?.length) {
+        this._toast(`已忽略未知权限：${data.manifest.unknownPermissions.join('、')}`, 'info', 4200);
+      }
       const records = this._pluginRecords().filter((p) => p.id !== (data.manifest.id || data.manifest.name.toLowerCase()));
       const record = {
         id: String(data.manifest.id || data.manifest.name.toLowerCase()),
@@ -3634,6 +4545,13 @@ class NeonScopeApp {
       };
       records.push(record);
       this._savePluginRecords(records);
+      if (this._standaloneSettings) {
+        this._renderPluginManager();
+        this._notifyPluginsChanged();
+        this.dom.pluginStatus.textContent = `已安装 ${record.name}，主窗口正在启用`;
+        this._toast(`插件已安装 · ${record.name}`, 'success', 2800);
+        return;
+      }
       const loaded = await this._activatePlugin(record);
       this._renderPluginManager();
       this.dom.pluginStatus.textContent = loaded ? `已安装并启用 ${record.name}` : `已安装 ${record.name}，但激活失败`;
@@ -3657,6 +4575,13 @@ class NeonScopeApp {
       const root = manifestPath.split('/').slice(0, -1).join('/');
       const folderName = root.split('/').filter(Boolean).pop() || '';
       const manifest = this._validatePluginManifest(JSON.parse(await manifestFile.text()), folderName);
+      if (!(await this._confirmPluginPermissions(manifest))) {
+        this.dom.pluginStatus.textContent = '已取消安装';
+        return;
+      }
+      if (manifest.unknownPermissions?.length) {
+        this._toast(`已忽略未知权限：${manifest.unknownPermissions.join('、')}`, 'info', 4200);
+      }
       const entryPath = (root ? `${root}/` : '') + manifest.entry.replace(/^\.\//, '');
       const entryFile = files.find((file) => normalized(file) === entryPath);
       if (!entryFile) throw new Error(`文件夹中缺少入口文件：${manifest.entry}`);
@@ -3677,6 +4602,13 @@ class NeonScopeApp {
       };
       records.push(record);
       this._savePluginRecords(records);
+      if (this._standaloneSettings) {
+        this._renderPluginManager();
+        this._notifyPluginsChanged();
+        this.dom.pluginStatus.textContent = `已导入本地插件 ${record.name}，主窗口正在启用`;
+        this._toast(`本地插件已导入 · ${record.name}`, 'success', 2800);
+        return;
+      }
       const loaded = await this._activatePlugin(record);
       this._renderPluginManager();
       this.dom.pluginStatus.textContent = loaded ? `已导入本地插件 ${record.name}` : `已导入 ${record.name}，但激活失败`;
@@ -3687,69 +4619,348 @@ class NeonScopeApp {
     }
   }
 
-  async _activatePlugin(record) {
+  async _checkPluginUpdates() {
+    const records = this._pluginRecords();
+    if (!records.length) {
+      this.dom.pluginStatus.textContent = '还没有安装插件';
+      return;
+    }
+    const remote = records.filter((record) => !String(record.source || '').startsWith('local:'));
+    if (!remote.length) {
+      this.dom.pluginStatus.textContent = '本地插件没有更新源，请重新导入文件夹';
+      return;
+    }
+    this.dom.pluginStatus.textContent = '正在检查插件更新…';
+    this._githubApiLimited = false;
+    const updates = [];
+    const failures = [];
+    let checked = 0;
+    for (const record of remote) {
+      try {
+        const data = await this._fetchPluginUpdate(record);
+        checked += 1;
+        if (!data) continue;
+        const newer = this._versionNewer(data.version, record.version);
+        const remoteHash = await this._pluginCodeHash(data.code);
+        const drifted = record.codeHash
+          ? Boolean(remoteHash) && remoteHash !== record.codeHash
+          : typeof record.code === 'string' && record.code !== data.code;
+        if (newer || drifted) {
+          updates.push({
+            id: record.id,
+            name: record.name,
+            currentVersion: record.version || '0.0.0',
+            latestVersion: data.version,
+            note: !newer && drifted ? '代码已变化' : '',
+            source: record.source,
+          });
+        }
+      } catch (err) {
+        failures.push(`${record.name}: ${err.message}`);
+        console.warn(`[NEON//SCOPE] Update check failed for ${record.id}:`, err);
+      }
+    }
+    const fallbackNote = this._githubApiLimited ? '（GitHub API 限流，已用 CDN 回退）' : '';
+    if (!updates.length) {
+      this.dom.pluginStatus.textContent = checked
+        ? `已检查 ${checked} 个插件，均为最新版本${fallbackNote}`
+        : `更新检查失败：${failures[0] || '请检查网络后重试'}`;
+      if (checked) this._toast('所有插件均为最新版本', 'success', 2600);
+      return;
+    }
+    this.dom.pluginStatus.textContent = `发现 ${updates.length} 个可用更新`;
+    if (this._isNative) {
+      try { window.chrome.webview.postMessage({ action: 'plugin-update-prompt', updates }); } catch { /* bridge is optional */ }
+      return;
+    }
+    const confirmed = await this._showConfirm(
+      `发现 ${updates.length} 个插件更新，全部更新吗？`,
+      { title: '插件更新', confirmText: '全部更新', cancelText: '取消' }
+    );
+    if (confirmed) await this._applyPluginUpdates(updates.map((item) => item.id));
+  }
+
+  _versionNewer(latest, current) {
+    const parse = (value) => String(value || '0').split(/[.-]/).map((part) => {
+      const match = String(part).match(/^\d+/);
+      return match ? Number(match[0]) : 0;
+    });
+    const a = parse(latest);
+    const b = parse(current);
+    const length = Math.max(a.length, b.length);
+    for (let i = 0; i < length; i += 1) {
+      const left = a[i] || 0;
+      const right = b[i] || 0;
+      if (left !== right) return left > right;
+    }
+    return false;
+  }
+
+  async _fetchPluginUpdate(record) {
+    const source = String(record.source || '');
+    if (source.startsWith('github:')) return this._fetchGithubPlugin(source.slice(7));
+    if (source.startsWith('pnpm:')) return this._fetchPnpmPlugin(source.slice(5));
+    throw new Error('本地插件没有更新源');
+  }
+
+  async _applyPluginUpdates(ids) {
+    const wanted = new Set((Array.isArray(ids) ? ids : []).map((item) => String(item)));
+    if (!wanted.size) return;
+    if (this.dom.pluginStatus) this.dom.pluginStatus.textContent = `正在更新 ${wanted.size} 个插件…`;
+    let updated = 0;
+    const failures = [];
+    for (const id of wanted) {
+      const record = this._pluginRecords().find((item) => item.id === id);
+      if (!record) continue;
+      try {
+        const data = await this._fetchPluginUpdate(record);
+        if (!data) throw new Error('更新源没有返回数据');
+        const next = {
+          ...record,
+          name: data.manifest.name,
+          version: data.version,
+          entry: data.manifest.entry,
+          manifest: data.manifest,
+          code: data.code,
+          enabled: true,
+          installedAt: new Date().toISOString(),
+          lastError: '',
+        };
+        const records = this._pluginRecords().filter((item) => item.id !== id);
+        records.push(this._pluginPersistRecord(next));
+        this._savePluginRecords(records);
+        const ok = await this._activatePlugin(next);
+        if (ok) updated += 1;
+        else failures.push(`${record.name}: ${next.lastError || '激活失败'}`);
+      } catch (err) {
+        failures.push(`${record.name}: ${err.message}`);
+      }
+    }
+    this._renderPluginManager();
+    this._renderLibrary();
+    this.visualizer?.syncOverlay();
+    if (this.dom.pluginStatus) {
+      this.dom.pluginStatus.textContent = failures.length
+        ? `已更新 ${updated} 个，${failures.length} 个失败：${failures.join('；')}`
+        : `已更新 ${updated} 个插件`;
+    }
+    this._toast(failures.length ? `插件更新完成，${failures.length} 个失败` : `插件已更新 · ${updated} 个`,
+      failures.length ? 'error' : 'success', 4200);
+    if (this._isNative) this._notifyPluginsChanged();
+  }
+
+  async _reloadPlugin(id) {
+    const record = this._pluginRecords().find((item) => item.id === id);
+    if (!record) return;
+    const remote = String(record.source || '').startsWith('github:') || String(record.source || '').startsWith('pnpm:');
+    if (!remote) {
+      await this._activatePlugin(record);
+      return;
+    }
     try {
-      if (record._deactivate) { try { await record._deactivate(); } catch { /* ignore */ } }
+      const data = await this._fetchPluginUpdate(record);
+      if (!data) throw new Error('更新源没有返回数据');
+      const next = {
+        ...record,
+        name: data.manifest.name,
+        version: data.version,
+        entry: data.manifest.entry,
+        manifest: data.manifest,
+        code: data.code,
+        enabled: true,
+        installedAt: new Date().toISOString(),
+        lastError: '',
+      };
+      const records = this._pluginRecords().filter((item) => item.id !== id);
+      records.push(this._pluginPersistRecord(next));
+      this._savePluginRecords(records);
+      const ok = await this._activatePlugin(next);
+      if (this.dom.pluginStatus) {
+        this.dom.pluginStatus.textContent = ok
+          ? `已重新下载并加载 ${record.name}`
+          : `重载 ${record.name} 失败：${next.lastError || '激活失败'}`;
+      }
+    } catch (err) {
+      if (this.dom.pluginStatus) this.dom.pluginStatus.textContent = `重载 ${record.name} 失败：${err.message}`;
+      this._toast(`插件重载失败：${err.message}`, 'error', 4200);
+    }
+  }
+
+  _pluginPersistRecord(record) {
+    const { _deactivate, _modules, ...rest } = record;
+    return rest;
+  }
+
+  async _pluginCodeHash(code) {
+    try {
+      const bytes = new TextEncoder().encode(String(code || ''));
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    } catch {
+      return '';
+    }
+  }
+
+  _notifyPluginsChanged() {
+    if (!this._isNative) return;
+    try { window.chrome.webview.postMessage({ action: 'plugins-changed' }); } catch { /* bridge is optional */ }
+  }
+
+  async _activatePlugin(record) {
+    const previous = this._pluginRuntimes.get(record.id);
+    try {
+      if (previous?.deactivate) { try { await previous.deactivate(); } catch { /* ignore */ } }
       const blob = new Blob([record.code], { type: 'text/javascript' });
       const url = URL.createObjectURL(blob);
       let module;
       try { module = await import(url); } finally { URL.revokeObjectURL(url); }
       if (typeof module.activate !== 'function') throw new Error('插件必须导出 activate(context)');
-      const registered = [];
+      const pending = [];
+      const pluginId = record.id;
+      const runtime = { deactivate: null, types: [], settingsSchema: [] };
+      const emitSettings = (key, value) => {
+        const handlers = this._pluginEventMap?.get(pluginId)?.get('settings');
+        if (!handlers?.size) return;
+        for (const handler of handlers) {
+          try { handler({ plugin: pluginId, key, value }); } catch (err) { console.warn('[NEON//SCOPE] Plugin settings handler failed:', err); }
+        }
+      };
       const context = {
         apiVersion: 1,
         app: 'NEON//SCOPE',
-        plugin: { id: record.id, name: record.name, version: record.version },
-        registerModule: (spec) => this._registerPluginModule(record, spec, registered),
-        log: (...args) => console.log(`[plugin:${record.id}]`, ...args),
+        plugin: { id: pluginId, name: record.name, version: record.version },
+        registerModule: (spec) => pending.push(spec),
+        log: (...args) => console.log(`[plugin:${pluginId}]`, ...args),
         toast: (message, tone = 'info') => this._toast(String(message), tone, 3000),
+        settings: {
+          define: (schema) => { runtime.settingsSchema = this._pluginSettingsSchemaShape(schema); },
+          get: (key, fallback = null) => {
+            const values = this._pluginSettingsValues(pluginId);
+            return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : fallback;
+          },
+          all: () => ({ ...this._pluginSettingsValues(pluginId) }),
+          set: (key, value) => {
+            if (typeof key !== 'string' || !key) throw new Error('settings.set 需要字符串 key');
+            this._pluginSettingsSet(pluginId, key, value);
+            emitSettings(key, value);
+            this._pluginNotifySettingsChanged(pluginId, key);
+          },
+          onChange: (handler) => this._pluginOn(pluginId, 'settings', handler),
+        },
+        storage: this._pluginDataApi(pluginId),
+        assets: this._pluginAssetsApi(pluginId),
+        net: { fetch: (url, options) => this._pluginNetFetch(record, url, options) },
+        loadImage: (src, options) => this._pluginLoadImage(record, src, options),
+        on: (event, handler) => this._pluginOn(pluginId, String(event), handler),
+        openExternal: (url) => {
+          this._requirePluginPermission(record, 'openExternal', 'openExternal');
+          this._openExternal(String(url));
+        },
+        clipboard: {
+          writeText: async (text) => {
+            this._requirePluginPermission(record, 'clipboard', 'clipboard.writeText');
+            await navigator.clipboard.writeText(String(text ?? ''));
+          },
+        },
       };
       await module.activate(context);
-      record._deactivate = typeof module.deactivate === 'function' ? module.deactivate : null;
+
+      // Validate everything before touching the live registry so a broken
+      // update leaves the previously working version in place.
+      const prepared = pending.map((spec) => this._buildPluginModule(record, spec));
+
+      if (previous?.types?.length) {
+        for (const type of previous.types) {
+          delete MODULE_DEFS[type];
+          delete MODULE_OPTIONS[type];
+          unregisterPluginDrawer(type);
+          const index = MODULE_ORDER.indexOf(type);
+          if (index >= 0) MODULE_ORDER.splice(index, 1);
+        }
+      }
+
+      const registered = [];
+      for (const item of prepared) {
+        MODULE_DEFS[item.type] = item.def;
+        if (!MODULE_ORDER.includes(item.type)) MODULE_ORDER.push(item.type);
+        MODULE_OPTIONS[item.type] = item.options;
+        registerPluginDrawer(item.type, item.draw);
+        registered.push(item.type);
+      }
+
+      runtime.deactivate = typeof module.deactivate === 'function' ? module.deactivate : null;
+      runtime.types = registered;
+      this._pluginRuntimes.set(record.id, runtime);
+      record._deactivate = runtime.deactivate;
       record._modules = registered;
       record.moduleCount = registered.length;
+      record.settingsSchema = runtime.settingsSchema;
+      record.codeHash = await this._pluginCodeHash(record.code);
       record.lastError = '';
       record.enabled = true;
       const records = this._pluginRecords();
       const index = records.findIndex((p) => p.id === record.id);
-      if (index >= 0) records[index] = { ...records[index], enabled: true, moduleCount: registered.length, lastError: '' };
-      else records.push({ ...record });
+      const persistable = this._pluginPersistRecord(record);
+      if (index >= 0) {
+        records[index] = {
+          ...records[index],
+          enabled: true,
+          moduleCount: registered.length,
+          settingsSchema: runtime.settingsSchema,
+          codeHash: record.codeHash,
+          lastError: '',
+        };
+      } else records.push(persistable);
       this._savePluginRecords(records);
       this._renderLibrary();
       this.visualizer?.syncOverlay();
       return true;
     } catch (err) {
       record.lastError = err.message;
-      record.enabled = false;
+      record.enabled = Boolean(previous);
+      this._pluginEventMap?.delete(record.id);
       const records = this._pluginRecords();
       const index = records.findIndex((p) => p.id === record.id);
-      if (index >= 0) records[index] = { ...records[index], enabled: false, lastError: err.message };
+      if (index >= 0) records[index] = { ...records[index], enabled: record.enabled, lastError: err.message };
       this._savePluginRecords(records);
       console.error(`[NEON//SCOPE] Plugin "${record.id}" failed:`, err);
       return false;
     }
   }
 
-  _registerPluginModule(plugin, spec, registered) {
+  _buildPluginModule(plugin, spec) {
     if (!spec || typeof spec !== 'object') throw new Error('registerModule 需要模块描述对象');
     if (typeof spec.draw !== 'function') throw new Error('模块缺少 draw 函数');
     const localId = String(spec.id || '').replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
     if (!localId) throw new Error('模块缺少 id');
     const type = `${plugin.id}:${localId}`;
-    MODULE_DEFS[type] = {
+    const def = {
       name: String(spec.name || localId),
       code: String(spec.code || 'PLUGIN MODULE'),
       glyph: String(spec.glyph || '◆').slice(0, 2),
       about: String(spec.about || `Plugin module from ${plugin.name}`),
-      w: clamp(Number(spec.w) || 360, 180, 1200),
-      h: clamp(Number(spec.h) || 220, 120, 800),
+      w: clamp(Number(spec.w) || 360, 100, 1200),
+      h: clamp(Number(spec.h) || 220, 80, 800),
       category: String(spec.category || 'PLUGIN'),
       plugin: plugin.id,
     };
-    if (!MODULE_ORDER.includes(type)) MODULE_ORDER.push(type);
-    MODULE_OPTIONS[type] = Array.isArray(spec.options) ? spec.options.filter((o) => o && o.key) : [];
-    registerPluginDrawer(type, spec.draw);
-    registered.push(type);
+    if (spec.hiddenByDefault) def.defaultHidden = true;
+    for (const [key, limit] of [['minW', 1200], ['maxW', 1200], ['minH', 800], ['maxH', 800]]) {
+      const value = Number(spec[key]);
+      if (Number.isFinite(value) && value > 0) def[key] = Math.min(value, limit);
+    }
+    if (def.minW && def.maxW && def.minW > def.maxW) [def.minW, def.maxW] = [def.maxW, def.minW];
+    if (def.minH && def.maxH && def.minH > def.maxH) [def.minH, def.maxH] = [def.maxH, def.minH];
+    if (typeof spec.onPointer === 'function') def.onPointer = spec.onPointer;
+    if (typeof spec.icon === 'string' && /^data:image\/(png|jpeg|webp|svg\+xml);base64,/i.test(spec.icon) && spec.icon.length < 96 * 1024) {
+      def.icon = spec.icon;
+    }
+    return {
+      type,
+      def,
+      options: Array.isArray(spec.options) ? spec.options.filter((o) => o && o.key).slice(0, 40) : [],
+      draw: spec.draw,
+    };
   }
 
   async _loadEnabledPlugins() {
@@ -3762,12 +4973,45 @@ class NeonScopeApp {
     this._renderPluginManager();
   }
 
-  _restorePluginModulesFromStorage() {
+  async _reloadPluginsFromStorage() {
+    const records = this._pluginRecords();
+    const enabled = new Set(records.filter((record) => record.enabled).map((record) => record.id));
+    for (const id of [...this._pluginRuntimes.keys()]) {
+      if (enabled.has(id)) continue;
+      this._removePluginModules({ id, _modules: [] });
+    }
+    for (const record of records) {
+      if (!record.enabled) continue;
+      await this._activatePlugin(record);
+    }
+    this._restorePluginModulesFromStorage({ allowWithoutRestore: true });
+    this._renderPluginManager();
+    this._renderLibrary();
+    this.visualizer?.syncOverlay();
+    this._persist();
+  }
+
+  _restorePluginModulesFromStorage({ allowWithoutRestore = false } = {}) {
     try {
+      // The persisted project is only authoritative when the user asked for it.
+      // Running this on a fresh boot re-appended the previous session's whole
+      // module list (with fresh timestamp IDs) on top of the default project,
+      // which duplicated modules on every launch.
+      if (!allowWithoutRestore && !this._forceRestore && !this.state.settings.restoreAutosave) return;
+      const pluginTypes = new Set();
+      for (const runtime of this._pluginRuntimes.values()) {
+        for (const type of runtime.types || []) pluginTypes.add(type);
+      }
+      if (!pluginTypes.size) return;
       const raw = JSON.parse(safeRead(STORAGE_KEY) || '{}');
       if (!Array.isArray(raw.modules)) return;
       const existing = new Set((this.state.modules || []).map((m) => m.id));
-      const missing = raw.modules.filter((m) => m && MODULE_DEFS[m.type] && !existing.has(m.id));
+      const missing = [];
+      for (const mod of raw.modules) {
+        if (!mod || !pluginTypes.has(mod.type) || existing.has(mod.id)) continue;
+        existing.add(mod.id);
+        missing.push(mod);
+      }
       if (!missing.length) return;
       const restored = this._sanitizeModules(missing);
       this.state.modules = [...(this.state.modules || []), ...restored];
@@ -3778,14 +5022,42 @@ class NeonScopeApp {
   }
 
   _removePluginModules(record) {
-    for (const type of record._modules || []) {
+    const runtime = this._pluginRuntimes.get(record.id);
+    const types = runtime?.types?.length ? runtime.types : (record._modules || []);
+    for (const type of types) {
       delete MODULE_DEFS[type];
       delete MODULE_OPTIONS[type];
       unregisterPluginDrawer(type);
       const index = MODULE_ORDER.indexOf(type);
       if (index >= 0) MODULE_ORDER.splice(index, 1);
     }
-    this.state.modules = (this.state.modules || []).filter((m) => !String(m.type).startsWith(`${record.id}:`));
+    this._pluginRuntimes.delete(record.id);
+    this._pluginEventMap?.delete(record.id);
+    const removed = (this.state.modules || []).filter((m) => String(m.type).startsWith(`${record.id}:`));
+    for (const mod of removed) {
+      this.visualizer?.states?.delete(mod.id);
+      if (this._moduleMenuId === mod.id) this._moduleMenuId = null;
+    }
+    if (removed.length) {
+      const removedIds = new Set(removed.map((mod) => mod.id));
+      this.state.modules = (this.state.modules || []).filter((m) => !removedIds.has(m.id));
+      if (this.state.selectedId && removedIds.has(this.state.selectedId)) {
+        this.state.selectedId = null;
+        this._syncSelectionUI(null);
+      }
+    }
+    const slots = this._layoutSlots();
+    let slotsChanged = false;
+    for (const slot of slots) {
+      const modules = slot?.layout?.modules;
+      if (!Array.isArray(modules)) continue;
+      const kept = modules.filter((m) => !String(m?.type).startsWith(`${record.id}:`));
+      if (kept.length !== modules.length) {
+        slot.layout.modules = kept;
+        slotsChanged = true;
+      }
+    }
+    if (slotsChanged) safeStore(LAYOUT_SLOTS_KEY, JSON.stringify(slots));
     record._modules = [];
   }
 
@@ -3793,8 +5065,17 @@ class NeonScopeApp {
     const records = this._pluginRecords();
     const record = records.find((p) => p.id === id);
     if (!record) return;
+    if (this._standaloneSettings) {
+      this._savePluginRecords(records.filter((p) => p.id !== id));
+      this._clearPluginScopedData(id);
+      this._renderPluginManager();
+      this._notifyPluginsChanged();
+      this._toast(`插件已卸载 · ${record.name}`, 'info', 2400);
+      return;
+    }
     if (record._deactivate) { try { await record._deactivate(); } catch { /* ignore */ } }
     this._removePluginModules(record);
+    this._clearPluginScopedData(id);
     this._savePluginRecords(records.filter((p) => p.id !== id));
     this._renderPluginManager();
     this._renderLibrary();
@@ -3807,6 +5088,13 @@ class NeonScopeApp {
     const records = this._pluginRecords();
     const record = records.find((p) => p.id === id);
     if (!record) return;
+    if (this._standaloneSettings) {
+      record.enabled = !record.enabled;
+      this._savePluginRecords(records);
+      this._renderPluginManager();
+      this._notifyPluginsChanged();
+      return;
+    }
     if (record.enabled) {
       if (record._deactivate) { try { await record._deactivate(); } catch { /* ignore */ } }
       this._removePluginModules(record);
@@ -3940,17 +5228,19 @@ class NeonScopeApp {
     }
   }
 
-  async _importZipArchive(fileName, buffer) {
+  async _importZipArchive(fileName, buffer, { confirm = true } = {}) {
     const files = await readZip(buffer);
     const decoder = new TextDecoder();
     const projectBytes = files.get('project.json');
     if (!projectBytes) throw new Error('.NEON 中缺少 project.json');
     const archive = JSON.parse(decoder.decode(projectBytes));
     if (!archive.project || typeof archive.project !== 'object') throw new Error('不是有效的 NEON//SCOPE 存档');
-    const confirmed = await this._showConfirm(`导入 ${fileName} 会覆盖当前工程，继续吗？`, {
-      title: '导入工程', confirmText: '导入', cancelText: '取消',
-    });
-    if (!confirmed) return;
+    if (confirm) {
+      const confirmed = await this._showConfirm(`导入 ${fileName} 会覆盖当前工程，继续吗？`, {
+        title: '导入工程', confirmText: '导入', cancelText: '取消',
+      });
+      if (!confirmed) return;
+    }
     const layersFile = files.get('midi/layers.json');
     const layers = layersFile ? (JSON.parse(decoder.decode(layersFile)).layers || []) : [];
     const midiFiles = archive.files?.midi || [];
@@ -3959,7 +5249,20 @@ class NeonScopeApp {
       if (descriptor && files.has(descriptor.path)) layer.bytes = files.get(descriptor.path);
     });
     const audioDescriptor = archive.files?.audio;
-    const audioBytes = audioDescriptor ? files.get(audioDescriptor.path) : null;
+    let audioBytes = audioDescriptor ? files.get(audioDescriptor.path) : null;
+    if (!audioBytes?.byteLength) {
+      // Older archives may not describe the audio entry; fall back to any bundled audio file.
+      const fallback = [...files.keys()].find((name) => /^assets\/audio\.[a-z0-9]+$/i.test(name));
+      if (fallback) audioBytes = files.get(fallback);
+      if (audioBytes?.byteLength && !audioDescriptor) {
+        const ext = (fallback.match(/\.[^.]+$/) || ['.wav'])[0].toLowerCase();
+        const type = ext === '.mp3' ? 'audio/mpeg' : ext === '.flac' ? 'audio/flac' : ext === '.ogg' ? 'audio/ogg' : 'audio/wav';
+        archive.files = {
+          ...(archive.files || {}),
+          audio: { path: fallback, name: fileName.replace(/\.NEON$/i, '') + ext, type },
+        };
+      }
+    }
     const backgroundDescriptor = archive.files?.background;
     const backgroundBytes = backgroundDescriptor ? files.get(backgroundDescriptor.path) : null;
     if (backgroundBytes) {
@@ -3970,27 +5273,39 @@ class NeonScopeApp {
     }
     const pending = {
       audio: audioBytes ? {
-        name: audioDescriptor.name || 'audio.wav',
-        type: audioDescriptor.type || 'audio/wav',
+        name: audioDescriptor?.name || archive.files?.audio?.name || 'audio.wav',
+        type: audioDescriptor?.type || archive.files?.audio?.type || 'audio/wav',
         bytes: audioBytes,
       } : null,
       layers,
     };
     await putPendingArchive(pending);
     this._skipUnloadSave = true;
+    this._flagForceRestore();
     safeStore(STORAGE_KEY, JSON.stringify(archive.project));
-    this._toast('存档已导入，正在恢复音频与 MIDI…', 'success', 1600);
+    if (this._standaloneSettings) {
+      if (this._isNative) window.chrome.webview.postMessage({ action: 'archive-restore-request' });
+      this._toast(audioBytes ? '存档已导入，主窗口正在恢复音频与 MIDI…' : '存档已导入（其中没有音频轨道）', 'success', 3200);
+      return;
+    }
+    this._toast(
+      audioBytes ? '存档已导入，正在恢复音频与 MIDI…' : '存档已导入，但没有找到音频轨道',
+      audioBytes ? 'success' : '',
+      2200,
+    );
     setTimeout(() => location.reload(), 450);
   }
 
   _applyArchive(archive) {
     const project = archive.project || archive;
     this._skipUnloadSave = true;
+    this._flagForceRestore();
     safeStore(STORAGE_KEY, JSON.stringify(project));
     try {
       if (archive.backgroundImage) safeStore(BG_IMAGE_KEY, archive.backgroundImage);
       else localStorage.removeItem(BG_IMAGE_KEY);
     } catch { /* optional */ }
+    this._emitPluginEvent('project', { action: 'load' });
     this._toast('存档已恢复，正在重新载入…', 'success', 1200);
     setTimeout(() => location.reload(), 420);
   }
@@ -4000,11 +5315,13 @@ class NeonScopeApp {
       ['title', this.dom.infoTitle], ['artist', this.dom.infoArtist],
       ['composer', this.dom.infoComposer], ['album', this.dom.infoAlbum],
       ['genre', this.dom.infoGenre], ['bpm', this.dom.infoBpm], ['trackNo', this.dom.infoTrackNo],
+      ['timeSignature', this.dom.infoTimeSig], ['key', this.dom.infoKey],
     ];
     for (const [key, el] of fields) {
       el.addEventListener('input', () => {
         this.state.info[key] = el.value;
         if (key === 'bpm') this.audio.setManualBpm(el.value);
+        if (key === 'timeSignature' || key === 'key') this._applyTimeSignature();
         this._persist();
       });
     }
@@ -4307,7 +5624,7 @@ class NeonScopeApp {
         <span class="kf-key-no">${index + 1}</span>
         <input data-kf-field="time" type="number" min="0" step="0.01" value="${Number(key.t).toFixed(2)}" title="时间 s" />
         ${spec.kind === 'color'
-          ? `<input data-kf-field="value" type="color" value="${/^#[0-9a-fA-F]{6}$/.test(key.v) ? key.v : '#ff4f8b'}" />`
+          ? `<input data-kf-field="value" type="color" ${this._colorInputAttrs(key.v, '#ff4f8b')} />`
           : `<input data-kf-field="value" type="number" min="${spec.min ?? ''}" max="${spec.max ?? ''}" step="${spec.step ?? 'any'}" value="${Number(key.v).toFixed(3)}" />`}
         <button data-kf-delete="${index}" title="删除关键帧">×</button>
       </div>`).join('');
@@ -4340,7 +5657,8 @@ class NeonScopeApp {
       if (timeInput && document.activeElement !== timeInput) timeInput.value = Number(key.t).toFixed(2);
       const valueInput = row.querySelector('[data-kf-field="value"]');
       if (valueInput && document.activeElement !== valueInput) {
-        valueInput.value = spec.kind === 'color' ? key.v : Number(key.v).toFixed(3);
+        if (spec.kind === 'color') this._setColorInputValue(valueInput, key.v);
+        else valueInput.value = Number(key.v).toFixed(3);
       }
     });
     for (const point of this.dom.keyframeGraph.querySelectorAll('[data-kf-point]')) {
@@ -4375,7 +5693,10 @@ class NeonScopeApp {
     }
     let curve = '';
     if (kind === 'color') {
-      const stops = keys.map((key) => `<stop offset="${clamp(key.t / span, 0, 1) * 100}%" stop-color="${/^#[0-9a-fA-F]{6}$/.test(key.v) ? key.v : '#ff4f8b'}"/>`).join('');
+      const stops = keys.map((key) => {
+        const full = isHexColor(key.v) ? normalizeHexInput(key.v, '#ff4f8b') : '#ff4f8b';
+        return `<stop offset="${clamp(key.t / span, 0, 1) * 100}%" stop-color="${full.slice(0, 7)}" stop-opacity="${hexAlpha(full)}"/>`;
+      }).join('');
       curve = `<defs><linearGradient id="kfColorGradient">${stops}</linearGradient></defs>
         <rect class="kf-color-track" x="${L}" y="${T + plotH / 2 - 10}" width="${plotW}" height="20" fill="url(#kfColorGradient)" stroke="rgba(255,255,255,.2)"/>`;
     } else {
@@ -4480,7 +5801,7 @@ class NeonScopeApp {
     const key = keys[index];
     if (!key) return;
     if (field === 'value') {
-      key.v = spec.kind === 'color' ? e.target.value : (Number(e.target.value) || 0);
+      key.v = spec.kind === 'color' ? normalizeHexInput(e.target.dataset.color8 || e.target.value, '#FF4F8B') : (Number(e.target.value) || 0);
     } else {
       key.t = clamp(Number(e.target.value) || 0, 0, this._automationSpan(cue));
     }
@@ -4534,7 +5855,7 @@ class NeonScopeApp {
     const field = e.target.dataset.kfField;
     this._pushAnimationHistory();
     if (field === 'time') keys[index].t = clamp(Number(e.target.value) || 0, 0, this._automationSpan(cue));
-    if (field === 'value') keys[index].v = spec.kind === 'color' ? e.target.value : (Number(e.target.value) || 0);
+    if (field === 'value') keys[index].v = spec.kind === 'color' ? normalizeHexInput(e.target.dataset.color8 || e.target.value, '#FF4F8B') : (Number(e.target.value) || 0);
     keys.sort((a, b) => a.t - b.t);
     this._kfSelectedKey = Math.min(index, keys.length - 1);
     this._renderKeyframeEditor();
@@ -4575,6 +5896,9 @@ class NeonScopeApp {
     this.dom.infoBpm.value = info.bpm || '';
     this.audio?.setManualBpm(info.bpm);
     this.dom.infoTrackNo.value = info.trackNo || '';
+    if (this.dom.infoTimeSig) this.dom.infoTimeSig.value = info.timeSignature || '';
+    if (this.dom.infoKey) this.dom.infoKey.value = info.key || '';
+    this._applyTimeSignature();
     this.dom.infoOverlay.checked = !!info.show;
     if (info.cover) {
       this.dom.infoCoverPreview.innerHTML = `<img alt="cover" src="${info.cover}">`;
@@ -5261,7 +6585,7 @@ class NeonScopeApp {
 
   _initSubpanels() {
     const specs = [];
-    const reserve = new Set(['source', 'library', 'info', 'animation', 'keyframes', 'midiBus', 'geometry', 'style', 'options', 'layer', 'about', 'output', 'tips']);
+    const reserve = new Set(['source', 'library', 'info', 'animation', 'keyframes', 'midiBus', 'drumBoard', 'geometry', 'style', 'options', 'layer', 'about', 'output', 'tips']);
     const add = (id, el, title) => {
       if (!el || !reserve.has(id)) return;
       specs.push({ id, el, title: title || el.querySelector('.section-head > span')?.textContent || id });
@@ -5273,6 +6597,7 @@ class NeonScopeApp {
     add('animation', leftSections[3], '动画设计');
     add('keyframes', leftSections[4], '关键帧管理总线');
     add('midiBus', leftSections[5], 'MIDI 模块总线');
+    add('drumBoard', leftSections[6], '鼓组步进');
     const propSections = $$('#inspectorModule > .inspector-section');
     add('geometry', propSections[0], '位置与尺寸');
     add('style', propSections[1], '模块外观');
@@ -5286,7 +6611,7 @@ class NeonScopeApp {
     this._subpanels = {};
     for (const [index, spec] of specs.entries()) {
       const st = this.subpanelState[spec.id] || {
-        hidden: spec.id === 'info' || spec.id === 'animation' || spec.id === 'keyframes' || spec.id === 'midiBus',
+        hidden: spec.id === 'info' || spec.id === 'animation' || spec.id === 'keyframes' || spec.id === 'midiBus' || spec.id === 'drumBoard',
         floating: false, x: null, y: null, w: null, h: null,
       };
       if (st.hidden && st.floating) st.floating = false;
@@ -5328,6 +6653,8 @@ class NeonScopeApp {
     this._bindSubpanelEvents();
     this._applySubpanelState();
     this._renderMidiBus();
+    if (this._ensureDrumBoard()) this._sampleDrumPattern(null, { quiet: true });
+    this._renderDrumBoard();
   }
 
   _subpanelDefaults(index, el = null) {
@@ -5340,6 +6667,16 @@ class NeonScopeApp {
         y: Math.round(clamp(vp.h - mh - 72, 8, vp.h - mh - 8)),
         w: mw,
         h: mh,
+      };
+    }
+    if (el?.id === 'drumBoardPanel') {
+      const dw = Math.round(clamp(vp.w * 0.3, 360, 440));
+      const dh = Math.round(clamp(vp.h * 0.42, 280, 420));
+      return {
+        x: Math.round(clamp(vp.w - dw - 36, 8, vp.w - dw - 8)),
+        y: Math.round(clamp(vp.h - dh - 72, 8, vp.h - dh - 8)),
+        w: dw,
+        h: dh,
       };
     }
     if (el?.id === 'keyframePanel') {
@@ -5586,9 +6923,9 @@ class NeonScopeApp {
     if (st.hidden) {
       this._ensureSubpanelParent(id);
       st.hidden = false;
-      st.floating = id === 'keyframes' || id === 'midiBus';
+      st.floating = id === 'keyframes' || id === 'midiBus' || id === 'drumBoard';
       this._applySubpanelState();
-      if (id !== 'keyframes' && id !== 'midiBus') {
+      if (id !== 'keyframes' && id !== 'midiBus' && id !== 'drumBoard') {
         setTimeout(() => this._subpanels[id]?.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 40);
       }
     } else if (st.floating) {
@@ -5603,7 +6940,7 @@ class NeonScopeApp {
   _resetSubpanels() {
     for (const spec of this._subpanelSpecs || []) {
       this.subpanelState[spec.id] = {
-        hidden: spec.id === 'keyframes' || spec.id === 'midiBus',
+        hidden: spec.id === 'keyframes' || spec.id === 'midiBus' || spec.id === 'drumBoard',
         floating: false, x: null, y: null, w: null, h: null,
       };
     }
@@ -5687,6 +7024,35 @@ class NeonScopeApp {
 
   _setupKeyboard() {
     window.addEventListener('keydown', (e) => this._handleGlobalKeydown(e));
+    window.addEventListener('keyup', (e) => {
+      if (this._seekHold && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) this._stopSeekHold();
+    });
+    window.addEventListener('blur', () => this._stopSeekHold());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this._stopSeekHold();
+    });
+  }
+
+  _startSeekHold(direction) {
+    this._stopSeekHold();
+    this._seekHold = {
+      direction,
+      timer: setInterval(() => this._seekBy(direction), 200),
+    };
+  }
+
+  _stopSeekHold() {
+    if (this._seekHold?.timer) clearInterval(this._seekHold.timer);
+    this._seekHold = null;
+  }
+
+  _seekBy(step) {
+    if (this.state.exporting || !this.audio.hasAudio) return;
+    const duration = this.audio.duration || 0;
+    if (duration <= 0) return;
+    const target = clamp(this.audio.currentTime + step, 0, duration);
+    this.audio.seek(target);
+    this._updateTransport(target);
   }
 
   _isTypingTarget(target) {
@@ -5743,10 +7109,10 @@ class NeonScopeApp {
     if (e.repeat && !action.id.startsWith('nudge_')) return;
     e.preventDefault();
     e.stopPropagation();
-    this._runShortcut(action.id, { ...e, fastNudge });
+    this._runShortcut(action.id, { shiftKey: e.shiftKey, fastNudge });
   }
 
-  _runShortcut(id, e = {}) {
+  _runShortcut(id, { shiftKey = false, fastNudge = false } = {}) {
     const editing = this.state.settings.editing;
     const selected = this._selected();
     switch (id) {
@@ -5758,6 +7124,14 @@ class NeonScopeApp {
         this._updateTransport(this.audio.currentTime);
         break;
       case 'loop': this._toggleLoop(); break;
+      case 'seek_back':
+      case 'seek_forward': {
+        if (this.state.exporting) return;
+        const direction = id === 'seek_back' ? -1 : 1;
+        this._seekBy(direction);
+        this._startSeekHold(direction);
+        break;
+      }
       case 'open_export': this._openExport(); break;
       case 'save_archive': this._saveArchive(); break;
       case 'snap': this._setSnap(!this.state.settings.snap); break;
@@ -5765,9 +7139,15 @@ class NeonScopeApp {
       case 'anim_undo': this._undoAnimation(); break;
       case 'anim_redo': this._redoAnimation(); break;
       case 'edit_mode': this._setEditing(!this.state.settings.editing); break;
-      case 'delete_module':
-        if (editing && selected) this._deleteSelected();
+      case 'delete_module': {
+        const cue = this._selectedTimelineCue();
+        const mod = this._selected();
+        const cueFirst = cue && (this._lastSelectionKind === 'cue' || !mod);
+        if (cueFirst) this._deleteSelectedTimelineCue();
+        else if (mod) this._deleteSelected();
+        else if (cue) this._deleteSelectedTimelineCue();
         break;
+      }
       case 'duplicate_module':
         if (editing && selected) this._duplicateSelected();
         break;
@@ -5779,11 +7159,16 @@ class NeonScopeApp {
         break;
       case 'nudge_left':
       case 'nudge_right':
+      case 'nudge_left_fine':
+      case 'nudge_right_fine':
       case 'nudge_up':
       case 'nudge_down': {
         if (!editing || !selected) return;
-        const step = e.shiftKey || e.fastNudge ? 10 : 1;
-        const dx = id === 'nudge_left' ? -step : id === 'nudge_right' ? step : 0;
+        const fine = id.endsWith('_fine');
+        const step = fine ? 1 : (shiftKey || fastNudge ? 10 : 1);
+        const left = id === 'nudge_left' || id === 'nudge_left_fine';
+        const right = id === 'nudge_right' || id === 'nudge_right_fine';
+        const dx = left ? -step : right ? step : 0;
         const dy = id === 'nudge_up' ? -step : id === 'nudge_down' ? step : 0;
         this.visualizer.nudgeSelected(dx, dy);
         this._persist();
@@ -5964,6 +7349,7 @@ class NeonScopeApp {
   }
 
   _onTrackEnded() {
+    this._emitPluginEvent('transport', this._transportSnapshot());
     this.dom.playBtn.classList.remove('playing');
     const use = this.dom.playBtn.querySelector('use');
     if (use) use.setAttribute('href', '#i-play');
@@ -5979,12 +7365,14 @@ class NeonScopeApp {
     }
     if (this.audio.playing) {
       this.audio.pause();
+      this._emitPluginEvent('transport', this._transportSnapshot());
       return;
     }
     const offset = this.audio.getTime() >= this.audio.duration - 0.05 ? 0 : this.audio.getTime();
     const ok = await this.audio.play(offset);
     if (!ok) this._toast('音频引擎尚未就绪，请再点一次', 'error');
     this.dom.startOverlay.classList.add('dismissed');
+    this._emitPluginEvent('transport', this._transportSnapshot());
   }
 
   _toggleLoop() {
@@ -6172,18 +7560,283 @@ class NeonScopeApp {
 
   async _boot() {
     try {
+      if (this._consumeNewProject()) {
+        this._updateStartOverlay('empty');
+        this._setEngineStatus('等待信号', '');
+        return;
+      }
       if (!this._standaloneSettings) await this._loadEnabledPlugins();
-      const restored = await this._restorePendingArchive();
+      const forced = this._consumeForceRestore();
+      if (!forced && !this.state.settings.restoreAutosave) await this._clearSessionResidue();
+      let restored = await this._restorePendingArchive();
+      if (!restored && this.state.settings.restoreAutosave) {
+        restored = await this._restoreAutosaveArchive();
+      }
       if (!restored) await this._loadDemo(false);
     } catch (err) {
       console.error(err);
       this._toast(`恢复存档失败：${err.message}`, 'error', 5200);
       await this._loadDemo(false);
     } finally {
+      this._scheduleAutoSave();
+      this._armSessionBaseline();
       if (!this._standaloneSettings) this._notifyChannelMigration();
       if (!this._standaloneSettings && this._isNative && this.state.settings.autoUpdate) {
         setTimeout(() => this._checkAppUpdate({ auto: true }).catch(() => {}), 6000);
       }
+    }
+  }
+
+  _notifyChannelMigration() {
+    let record = null;
+    try { record = JSON.parse(safeRead(CHANNEL_SWITCH_KEY) || 'null'); } catch { record = null; }
+    if (!record || record.notified) return;
+    if (Date.now() - Number(record.at || 0) > 60 * 60 * 1000) {
+      record.notified = true;
+      safeStore(CHANNEL_SWITCH_KEY, JSON.stringify(record));
+      return;
+    }
+    record.notified = true;
+    safeStore(CHANNEL_SWITCH_KEY, JSON.stringify(record));
+    const channel = APP_CHANNELS[record.to];
+    const backup = record.backupPath ? ` · 旧工程备份：${record.backupPath}` : '';
+    setTimeout(() => {
+      this._toast(`已切换到${channel ? channel.label : record.to}通道${backup}`, 'info', 7000);
+    }, 1800);
+  }
+
+  _consumeNewProject() {
+    try {
+      if (sessionStorage.getItem(NEW_PROJECT_KEY) !== '1') return false;
+      sessionStorage.removeItem(NEW_PROJECT_KEY);
+      return true;
+    } catch { return false; }
+  }
+
+  _armSessionBaseline() {
+    clearTimeout(this._sessionBaselineTimer);
+    this._sessionBaselineTimer = setTimeout(() => {
+      if (!this._sessionBaseline) this._sessionBaseline = this._projectSignature();
+    }, 1200);
+  }
+
+  /** True when the project differs from the state captured after boot. */
+  _sessionHasChanges() {
+    if (!this._sessionBaseline) return true;
+    try { return this._projectSignature() !== this._sessionBaseline; } catch { return true; }
+  }
+
+  _consumeForceRestore() {
+    if (!this._forceRestore) return false;
+    this._forceRestore = false;
+    try { localStorage.removeItem(FORCE_RESTORE_KEY); } catch { /* private mode */ }
+    return true;
+  }
+
+  _flagForceRestore() {
+    this._forceRestore = true;
+    try { localStorage.setItem(FORCE_RESTORE_KEY, '1'); } catch { /* private mode */ }
+  }
+
+  async _clearSessionResidue() {
+    try { localStorage.removeItem(BG_IMAGE_KEY); } catch { /* optional */ }
+    if (this.state.settings.bgMode === 'image') {
+      this.state.settings.bgMode = 'plasma';
+      this._syncBgModeUI();
+    }
+    const settingsOnly = {
+      version: 1,
+      settings: this.state.settings,
+      keybinds: this.keybinds,
+      exportSettings: this.exportSettings,
+    };
+    safeStore(STORAGE_KEY, JSON.stringify(settingsOnly));
+    await Promise.allSettled([clearLastAudio(), clearPendingArchive()]);
+  }
+
+  _scheduleAutoSave() {
+    if (this._autoSaveTimer) {
+      clearInterval(this._autoSaveTimer);
+      this._autoSaveTimer = null;
+    }
+    this._autoSavePaused = false;
+    this._autoSaveIdleCount = 0;
+    if (this._standaloneSettings) return;
+    if (!this.state.settings.autoSave) return;
+    const seconds = clamp(Number(this.state.settings.autoSaveInterval) || 360, 10, 86400);
+    this._autoSaveTimer = setInterval(() => this._autoSaveTick(), seconds * 1000);
+  }
+
+  _markDirty() {
+    if (!this.state.settings.autoSave) return;
+    this._autoSaveDirty = true;
+    this._autoSaveIdleCount = 0;
+    if (this._autoSavePaused) {
+      this._autoSavePaused = false;
+      this._scheduleAutoSave();
+    }
+  }
+
+  _projectSignature() {
+    const layers = (this.state.midiLayers || []).map((layer) => [
+      layer.id,
+      layer.fileName || layer.title || '',
+      Array.isArray(layer.notes) ? layer.notes.length : 0,
+      layer.bytes?.byteLength || 0,
+    ]);
+    const audio = this.audioAsset
+      ? [this.audioAsset.name, this.audioAsset.bytes?.byteLength || 0]
+      : null;
+    const bg = safeRead(BG_IMAGE_KEY) || '';
+    return JSON.stringify({
+      modules: this.state.modules,
+      preset: this.state.preset,
+      panelState: this.panelState,
+      subpanelState: this.subpanelState,
+      timelineState: this.timelineState,
+      info: this.state.info,
+      cues: this.state.animationCues,
+      exportSettings: this.exportSettings,
+      audio,
+      layers,
+      bg: bg.length,
+    });
+  }
+
+  async _autoSaveTick() {
+    if (this._standaloneSettings || this._autoSaveBusy || this._skipUnloadSave) return;
+    if (!this.state.settings.autoSave) return;
+    const signature = this._projectSignature();
+    if (!this._autoSaveDirty && signature === this._autoSaveSignature) {
+      this._autoSaveIdleCount += 1;
+      if (this._autoSaveIdleCount >= 5) {
+        this._autoSavePaused = true;
+        if (this._autoSaveTimer) {
+          clearInterval(this._autoSaveTimer);
+          this._autoSaveTimer = null;
+        }
+        this._toast('自动存档已暂停：连续 5 次没有检测到改动', '', 3200);
+      }
+      return;
+    }
+    this._autoSaveBusy = true;
+    this._autoSaveDirty = false;
+    this._autoSaveIdleCount = 0;
+    this._autoSaveSignature = signature;
+    try {
+      const { bytes } = await this._buildArchivePackage();
+      if (this._isNative) {
+        const response = await fetch('/api/autosave', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/zip' },
+          body: bytes,
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      } else {
+        await putAutosaveArchive({ savedAt: Date.now(), bytes });
+      }
+      this._toast('自动存档已更新', 'success', 1600);
+    } catch (err) {
+      console.warn('Autosave failed:', err);
+      this._autoSaveDirty = true;
+    } finally {
+      this._autoSaveBusy = false;
+    }
+  }
+
+  async _flushAutoSave() {
+    if (this._standaloneSettings || !this.state.settings.autoSave) return false;
+    const start = performance.now();
+    while (this._autoSaveBusy && performance.now() - start < 4000) {
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    }
+    this._autoSaveDirty = true;
+    await this._autoSaveTick();
+    return !this._autoSaveDirty;
+  }
+
+  _showAutosaveOverlay() {
+    const d = this.dom;
+    if (!d.autosaveLayer) return { shownAt: performance.now(), stop: () => {} };
+    d.autosaveLayer.className = 'autosave-layer';
+    d.autosaveFill.style.width = '4%';
+    d.autosavePercent.textContent = '4%';
+    d.autosaveStage.textContent = 'AUTOSAVE · PACKAGING';
+    d.autosaveTitle.textContent = '正在自动存档…';
+    d.autosaveHint.textContent = '正在打包工程、音频与 MIDI，完成后将自动退出';
+    const steps = ['读取工程状态', '打包音频与 MIDI', '写入存档文件'];
+    const started = performance.now();
+    let raf = 0;
+    const tick = () => {
+      const t = Math.min(1, (performance.now() - started) / 1100);
+      // Approach 92% asymptotically so the bar keeps moving while packing.
+      const value = Math.min(92, 4 + 88 * (1 - Math.pow(1 - t, 2.2)));
+      d.autosaveFill.style.width = `${value.toFixed(1)}%`;
+      d.autosavePercent.textContent = `${Math.round(value)}%`;
+      d.autosaveDetail.textContent = steps[Math.min(steps.length - 1, Math.floor(t * steps.length))];
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return { shownAt: started, stop: () => cancelAnimationFrame(raf) };
+  }
+
+  async _finishAutosaveOverlay(ok) {
+    const d = this.dom;
+    if (!d.autosaveLayer || d.autosaveLayer.classList.contains('hidden')) return;
+    d.autosaveLayer.classList.toggle('done', ok);
+    d.autosaveLayer.classList.toggle('failed', !ok);
+    d.autosaveFill.style.width = '100%';
+    d.autosavePercent.textContent = '100%';
+    d.autosaveDetail.textContent = ok ? '已写入 Autosave\\autosave.NEON' : '存档失败，已保留上次存档';
+    d.autosaveStage.textContent = ok ? 'AUTOSAVE · SAVED' : 'AUTOSAVE · FAILED';
+    d.autosaveTitle.textContent = ok ? '存档完成' : '自动存档失败';
+    d.autosaveHint.textContent = ok ? '工程状态已保存，窗口即将关闭' : '关闭前未能写入存档，请检查磁盘空间或权限';
+    await new Promise((resolve) => setTimeout(resolve, ok ? 420 : 900));
+    d.autosaveLayer.classList.add('leaving');
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    d.autosaveLayer.className = 'autosave-layer hidden';
+  }
+
+  async _flushExitAutosave() {
+    // Launch → close with no project edits: nothing to persist, exit immediately.
+    if (!this._sessionHasChanges()) return true;
+    const willSave = !this._standaloneSettings && this.state.settings.autoSave && this._isNative;
+    if (!willSave) return this._flushAutoSave();
+    const overlay = this._showAutosaveOverlay();
+    let ok = false;
+    try {
+      ok = await this._flushAutoSave();
+    } catch {
+      ok = false;
+    } finally {
+      // Keep the animation on screen long enough to read even when the
+      // archive writes instantly.
+      const elapsed = performance.now() - overlay.shownAt;
+      if (elapsed < 880) await new Promise((resolve) => setTimeout(resolve, 880 - elapsed));
+      overlay.stop();
+      await this._finishAutosaveOverlay(ok);
+    }
+    return ok;
+  }
+
+  async _restoreAutosaveArchive() {
+    try {
+      if (this._isNative) {
+        const response = await fetch('/api/autosave', { cache: 'no-store' });
+        if (!response.ok) return false;
+        const buffer = await response.arrayBuffer();
+        if (buffer.byteLength <= 1024) return false;
+        const name = decodeURIComponent(response.headers.get('X-File-Name') || 'autosave.NEON');
+        await this._importZipArchive(name, buffer, { confirm: false });
+        return true;
+      }
+      const record = await getAutosaveArchive();
+      if (!record?.bytes?.byteLength) return false;
+      await this._importZipArchive('autosave.NEON', record.bytes, { confirm: false });
+      return true;
+    } catch (err) {
+      console.warn('Autosave restore failed:', err);
+      return false;
     }
   }
 
@@ -6199,6 +7852,7 @@ class NeonScopeApp {
         file: pending.audio.name,
       });
       this.audioAsset = { name: pending.audio.name, type: pending.audio.type, bytes: pending.audio.bytes };
+      this._markDirty();
     }
     if (Array.isArray(pending.layers) && pending.layers.length) {
       this.state.midiLayers = pending.layers;
@@ -6301,6 +7955,7 @@ class NeonScopeApp {
       const name = file.name.replace(/\.[^.]+$/, '');
       this.audio.setBuffer(buffer, { name, kind: 'audio', file: file.name });
       this.audioAsset = { name: file.name, type: file.type || 'audio/wav', bytes };
+      this._markDirty();
       this._refreshTrackUI();
       this._updateStartOverlay('custom');
       this._setEngineStatus('音频就绪', 'ready');
@@ -6344,6 +7999,35 @@ class NeonScopeApp {
       }
     }
     if (token !== this._midiLoadToken) return;
+    this._pruneMidiLayers();
+    if (loaded.length && (this.state.midiLayers || []).length) {
+      // The bundled demo MIDI is a placeholder: importing real stems replaces it
+      // without asking, so the bus never shows demo tracks mixed with the user's.
+      const isDemo = (layer) => /^When Rain In My Mind/i.test(layer.title || layer.fileName || '');
+      const realLayers = this.state.midiLayers.filter((layer) => !isDemo(layer));
+      if (!realLayers.length) {
+        this.state.midiLayers = [];
+        this.state.drumBoard = { tracks: [], initialized: false };
+      } else {
+        // Mixing stems from two different songs silently is what makes the bus
+        // look "wrong"; ask only when the tempo actually differs.
+        const base = realLayers.find((layer) => Number(layer.bpm) > 0);
+        const oldBpm = Number(base?.bpm) || 0;
+        const newBpm = Number(loaded[0].bpm) || 0;
+        if (oldBpm && newBpm && Math.abs(oldBpm - newBpm) > 0.5) {
+          const replace = await this._showConfirm(
+            `当前工程已有 ${realLayers.length} 个 MIDI 文件（${Math.round(oldBpm)} BPM），本次导入 ${loaded.length} 个文件为 ${Math.round(newBpm)} BPM。`
+            + '选择「替换现有 MIDI」只保留本次导入；选择「追加导入」会把两批轨道合并。',
+            { title: '导入 MIDI', confirmText: '替换现有 MIDI', cancelText: '追加导入' }
+          );
+          if (token !== this._midiLoadToken) return;
+          if (replace) {
+            this.state.midiLayers = [];
+            this.state.drumBoard = { tracks: [], initialized: false };
+          }
+        }
+      }
+    }
     for (const midi of loaded) {
       const id = uid('midi');
       this.state.midiLayers.push({ ...midi, id });
@@ -6357,6 +8041,10 @@ class NeonScopeApp {
       this._syncCanvasMeta();
       this._persist();
       this._renderMidiBus();
+      this._applyTimeSignature();
+      if (this._ensureDrumBoard()) this._sampleDrumPattern(null, { quiet: true });
+      this._renderDrumBoard();
+      if (this._selected()?.type === 'harmony') this._syncModuleOptions(this._selected());
       const bus = this.subpanelState.midiBus;
       if (openBus && bus?.hidden) {
         bus.hidden = false;
@@ -6454,9 +8142,12 @@ class NeonScopeApp {
       const matches = this.state.modules.filter((m) => m.type === type);
       const visible = matches.some((m) => !m.hidden);
       const count = matches.length;
+      const glyph = def.icon
+        ? `<img class="lib-glyph-img" src="${def.icon}" alt="" />`
+        : this._esc(def.glyph);
       parts.push(`
         <div class="lib-item ${count ? 'active' : ''} ${count && !visible ? 'hidden-type' : ''}" data-type="${type}" role="button" tabindex="0" aria-label="添加 ${def.name}">
-          <span class="lib-glyph">${def.glyph}</span>
+          <span class="lib-glyph">${glyph}</span>
           <span class="lib-text"><strong>${def.name}</strong><small>${def.category}</small></span>
           <span class="lib-count">${count ? `×${count}` : ''}</span>
           ${count ? `<button class="lib-eye" title="${visible ? '隐藏该类模块' : '显示该类模块'}" aria-label="显隐"><svg class="icon"><use href="#${visible ? 'i-eye' : 'i-eye-off'}"/></svg></button>` : '<span class="lib-eye-spacer" aria-hidden="true"></span>'}
@@ -6497,11 +8188,28 @@ class NeonScopeApp {
     if (this.state.modules.some((m) => m.type === type && m.title === def.code)) {
       mod.title = `${def.code} ${this.state.modules.filter((m) => m.type === type).length + 1}`;
     }
+    if (def.defaultHidden && !preset) mod.hidden = true;
+    if (type === 'drumStep') {
+      mod.hidden = true;
+      const detected = this._ensureDrumBoard();
+      if (detected) this._sampleDrumPattern(null, { quiet: true });
+      const boardState = this.subpanelState.drumBoard;
+      if (boardState?.hidden) {
+        boardState.hidden = false;
+        boardState.floating = true;
+        this._applySubpanelState();
+      }
+      this._renderDrumBoard();
+      this._toast(detected
+        ? '已从 MIDI 识别鼓轨 · 鼓组步进模块默认隐藏，用模块库眼睛图标显示'
+        : '鼓组步进模块已添加（默认隐藏）· 在「鼓组步进」板块定义鼓轨', 'info', 4200);
+    }
     this.state.modules.push(mod);
     this.state.selectedId = mod.id;
     this.visualizer.states.delete(mod.id);
     this.visualizer.syncOverlay();
     this._syncSelectionUI(mod.id);
+    this.sfx?.play('module');
     if (!this.state.settings.editing) this._setEditing(true);
     this._renderLibrary();
     this._syncCanvasMeta();
@@ -6521,14 +8229,18 @@ class NeonScopeApp {
       d.inspectorEmpty.classList.remove('hidden');
       d.inspectorModule.classList.add('hidden');
       d.selectionBadge.textContent = 'NO SELECTION';
+      d.selectionBadge.title = '';
       d.selectionBadge.classList.remove('active');
       this.visualizer.updateSelectionClasses();
       return;
     }
     d.inspectorEmpty.classList.add('hidden');
     d.inspectorModule.classList.remove('hidden');
-    d.selectionBadge.textContent = `${mod.type.toUpperCase()} SELECTED`;
+    const shortType = String(mod.type).includes(':') ? String(mod.type).split(':').pop() : String(mod.type);
+    d.selectionBadge.textContent = `${shortType.toUpperCase()} SELECTED`;
+    d.selectionBadge.title = mod.type;
     d.selectionBadge.classList.add('active');
+    this._lastSelectionKind = 'module';
     const def = MODULE_DEFS[mod.type];
     d.selectedName.textContent = (mod.title || def.code).toUpperCase();
     d.selectedType.textContent = `${mod.type} · ${mod.w} × ${mod.h}`;
@@ -6575,36 +8287,88 @@ class NeonScopeApp {
     return raw;
   }
 
+  _formatStepValue(value, step) {
+    const text = String(step ?? '');
+    const dot = text.indexOf('.');
+    const decimals = dot >= 0 ? text.length - dot - 1 : 0;
+    return decimals > 0 ? Number(value).toFixed(decimals) : String(Math.round(Number(value)));
+  }
+
+  _moduleSchema(mod) {
+    const schema = MODULE_OPTIONS[mod.type] || [];
+    if (mod.type !== 'harmony') return schema;
+    const midi = this.state.midiMerged || this.state.midi;
+    const options = [['auto', '自动 · 全部轨道（排除鼓）']];
+    const tracks = midi?.tracks || [];
+    // Legacy projects stored a positional index; convert it once to a stable
+    // layer+track key so later imports or deletions cannot re-point it.
+    const legacy = /^\d{1,2}$/.test(String(mod.options?.track ?? '')) ? Number(mod.options.track) : -1;
+    if (legacy >= 0) {
+      const track = tracks.find((item) => item.index === legacy);
+      if (track) mod.options = { ...(mod.options || {}), track: midiTrackKey(track) };
+      else mod.options = { ...(mod.options || {}), track: 'auto' };
+    }
+    for (const track of tracks.slice(0, 64)) {
+      const label = track.name || track.trackName || `Track ${track.index + 1}`;
+      options.push([midiTrackKey(track), `${String(track.index + 1).padStart(2, '0')} · ${label}`]);
+    }
+    return schema.map((option) => option.key === 'track' ? { ...option, options } : option);
+  }
+
   _syncModuleOptions(mod) {
     const d = this.dom;
     if (!d.moduleOptions) return;
-    const schema = MODULE_OPTIONS[mod.type] || [];
+    const schema = this._moduleSchema(mod);
     const def = MODULE_DEFS[mod.type];
     d.moduleOptionsType.textContent = (def?.code || mod.type).toUpperCase();
     d.moduleOptionsHelp.textContent = mod.type === 'pianoRoll'
       ? '所有导入 MIDI 的轨道强制合并进同一 3D 场景；列表顺序决定纵深（上远下近），近大远小、近快远慢。'
-      : schema.length
-        ? '这类模块的独立参数；与布局一起自动保存。'
-        : '这个模块暂时没有额外参数。';
+      : mod.type === 'harmony'
+        ? '「自动」用全部轨道（排除鼓）合并推算；也可以指定单条轨道，调性留空时依次使用基础信息里的调性与自动推断。'
+        : mod.type === 'drumStep'
+          ? '鼓轨在「鼓组步进」板块里增删（上限 7 条），这里只控制步进显示。'
+          : mod.type === 'flPlaylist'
+            ? '色块只表示该小节有没有音符；轨道颜色沿用 MIDI 总线设置，纵向放不下时自动收缩。'
+            : schema.length
+              ? '这类模块的独立参数；与布局一起自动保存。'
+              : '这个模块暂时没有额外参数。';
+    const pluginId = String(mod.type).includes(':') ? String(mod.type).split(':')[0] : '';
     d.moduleOptions.innerHTML = schema.map((option) => {
       const value = this._moduleOptionValue(mod, option);
       if (option.type === 'toggle') {
-        return `<label class="check-row compact"><input type="checkbox" data-opt-key="${option.key}" ${value ? 'checked' : ''}/><span>${option.label}</span></label>`;
+        return `<label class="check-row compact"><input type="checkbox" data-opt-key="${option.key}" ${value ? 'checked' : ''}/><span>${this._esc(option.label)}</span></label>`;
       }
       if (option.type === 'select') {
-        const opts = option.options.map(([val, label]) => `<option value="${val}" ${String(value) === String(val) ? 'selected' : ''}>${label}</option>`).join('');
-        return `<label class="module-option-field"><span>${option.label}</span><select data-opt-key="${option.key}">${opts}</select></label>`;
+        const list = typeof option.options === 'function' ? (option.options(mod, this) || []) : (option.options || []);
+        const opts = list.map(([val, label]) => `<option value="${this._esc(val)}" ${String(value) === String(val) ? 'selected' : ''}>${this._esc(label)}</option>`).join('');
+        return `<label class="module-option-field"><span>${this._esc(option.label)}</span><select data-opt-key="${option.key}">${opts}</select></label>`;
       }
       if (option.type === 'color') {
-        return `<label class="module-option-field module-option-color"><span>${option.label}</span><input type="color" data-opt-key="${option.key}" value="${/^#[0-9a-fA-F]{6}$/.test(String(value)) ? value : option.default}" /></label>`;
+        return `<label class="module-option-field module-option-color"><span>${this._esc(option.label)}</span><input type="color" data-opt-key="${option.key}" ${this._colorInputAttrs(value, option.default)} /></label>`;
       }
-      if (option.type === 'text') {
-        return `<label class="module-option-field"><span>${option.label}</span><input type="text" data-opt-key="${option.key}" value="${String(value).replace(/"/g, '&quot;')}" maxlength="80" /></label>`;
+      if (option.type === 'number') {
+        return `<label class="module-option-field"><span>${this._esc(option.label)}</span><input type="number" data-opt-key="${option.key}" min="${option.min ?? ''}" max="${option.max ?? ''}" step="${option.step ?? 'any'}" value="${Number(value)}" /></label>`;
+      }
+      if (option.type === 'text' || option.type === 'password') {
+        const maxLength = clamp(Number(option.maxLength) || 80, 1, 4000);
+        const type = option.type === 'password' ? 'password' : 'text';
+        return `<label class="module-option-field${option.type === 'password' ? ' module-option-password' : ''}"><span>${this._esc(option.label)}</span><span class="opt-secret"><input type="${type}" data-opt-key="${option.key}" value="${this._esc(String(value ?? ''))}" maxlength="${maxLength}" placeholder="${this._esc(option.placeholder || '')}" autocomplete="off" />${option.type === 'password' ? `<button type="button" class="mini-action" data-opt-reveal="${option.key}">显示</button>` : ''}</span></label>`;
+      }
+      if (option.type === 'textarea') {
+        const maxLength = clamp(Number(option.maxLength) || 2000, 1, 20000);
+        return `<label class="module-option-field module-option-textarea"><span>${this._esc(option.label)}</span><textarea data-opt-key="${option.key}" rows="${clamp(Number(option.rows) || 3, 2, 10)}" maxlength="${maxLength}" placeholder="${this._esc(option.placeholder || '')}">${this._esc(String(value ?? ''))}</textarea></label>`;
+      }
+      if (option.type === 'image') {
+        const dataUrl = this._pluginAssetDataUrl(pluginId, String(value ?? ''));
+        return `<div class="module-option-field module-option-image"><span>${this._esc(option.label)}</span><div class="opt-image-row">${dataUrl ? `<img data-opt-preview="${option.key}" src="${dataUrl}" alt="" />` : '<span class="opt-image-empty">未选择图片</span>'}<button type="button" class="mini-action" data-opt-image-pick="${option.key}">选择图片…</button>${dataUrl ? `<button type="button" class="mini-action" data-opt-image-clear="${option.key}">清除</button>` : ''}<input type="file" accept="image/png,image/jpeg,image/webp" data-opt-image-file="${option.key}" hidden /></div></div>`;
+      }
+      if (option.type === 'button') {
+        return `<div class="module-option-field module-option-button"><span>${this._esc(option.label)}</span><button type="button" class="mini-action" data-opt-action="${option.key}">${this._esc(option.text || option.label || '执行')}</button></div>`;
       }
       const output = option.key === 'midiOffset'
         ? `${Number(value) > 0 ? '+' : ''}${Math.round(Number(value))} ms`
-        : `${Math.round(Number(value))}${option.unit || ''}`;
-      return `<div class="field-row module-option-range"><label class="field-label">${option.label} <output data-opt-output="${option.key}">${output}</output></label><input type="range" data-opt-key="${option.key}" min="${option.min}" max="${option.max}" step="${option.step}" value="${value}" /></div>`;
+        : `${this._formatStepValue(value, option.step)}${option.unit || ''}`;
+      return `<div class="field-row module-option-range"><label class="field-label">${this._esc(option.label)} <output data-opt-output="${option.key}">${output}</output></label><input type="range" data-opt-key="${option.key}" min="${option.min}" max="${option.max}" step="${option.step}" value="${value}" /></div>`;
     }).join('') + (mod.type === 'pianoRoll' ? this._midiTrackOptions(mod) : '');
     if (this.subpanelState.midiBus && !this.subpanelState.midiBus.hidden) this._renderMidiBus();
   }
@@ -6619,7 +8383,7 @@ class NeonScopeApp {
     if (!tracks.length) {
       return '<div class="midi-track-empty">导入 MIDI 后，可在这里设置每条轨道的颜色、深度和 M / S。</div>';
     }
-    const fallback = [this.state.settings.accent || '#ff4f8b', '#68e8ff', '#a98bff', '#ffc46b', '#b9ff8a', '#ff8a6b'];
+    const fallback = [this.state.settings.accent || '#ff4f8b', SCHEME_COLORS[1], SCHEME_COLORS[3], SCHEME_COLORS[2], '#b9ff8a', '#ff8a6b'];
     const colors = Array.isArray(mod.options?.trackColors) ? mod.options.trackColors : [];
     const depths = Array.isArray(mod.options?.trackDepths) ? mod.options.trackDepths : [];
     const mutes = Array.isArray(mod.options?.trackMutes) ? mod.options.trackMutes : [];
@@ -6629,7 +8393,7 @@ class NeonScopeApp {
     return `<div class="midi-track-options"><div class="midi-track-head"><span>轨道 / TRACKS</span><em>顺序控制纵深 · 上远下近</em></div>
       <div class="midi-track-list">${order.slice(0, 16).map((trackIndex, orderIndex) => {
         const track = tracks[trackIndex] || { name: `Track ${trackIndex + 1}` };
-        const color = /^#[0-9a-fA-F]{6}$/.test(colors[trackIndex] || '') ? colors[trackIndex] : fallback[trackIndex % fallback.length];
+        const color = isHexColor(colors[trackIndex]) ? colors[trackIndex] : fallback[trackIndex % fallback.length];
         const depth = clamp(Number(depths[trackIndex] ?? defaultDepth) || 0, 0, 500);
         const name = String(track.name || `Track ${trackIndex + 1}`).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
         return `<div class="midi-track-row" data-midi-track="${trackIndex}">
@@ -6639,7 +8403,7 @@ class NeonScopeApp {
           <button type="button" class="midi-track-ms midi-track-move" data-midi-down="${trackIndex}" title="下移（更近）">↓</button>
           <button type="button" class="midi-track-ms ${mutes[trackIndex] ? 'active mute' : ''}" data-midi-mute="${trackIndex}" title="静音">M</button>
           <button type="button" class="midi-track-ms ${solos[trackIndex] ? 'active solo' : ''}" data-midi-solo="${trackIndex}" title="独奏">S</button>
-          <input type="color" data-midi-color="${trackIndex}" value="${color}" title="轨道颜色" />
+          <input type="color" data-midi-color="${trackIndex}" ${this._colorInputAttrs(color, '#FF4F8B', '轨道颜色')} />
           <input type="range" data-midi-depth="${trackIndex}" min="0" max="500" step="5" value="${depth}" title="轨道深度" />
           <output data-midi-depth-out="${trackIndex}">${Math.round(depth)}</output>
           <button type="button" class="midi-track-ms midi-track-delete" data-midi-delete="${trackIndex}" title="删除轨道（也可 Ctrl+Shift+左键）">×</button>
@@ -6654,6 +8418,7 @@ class NeonScopeApp {
   }
 
   _rebuildMidiMerged() {
+    this._pruneMidiLayers();
     const layers = this.state.midiLayers || [];
     const tracks = [];
     const notes = [];
@@ -6699,7 +8464,81 @@ class NeonScopeApp {
       timeSignature: layers.find((layer) => layer.timeSignature)?.timeSignature || { numerator: 4, denominator: 4 },
     };
     this.state.midi = this.state.midiMerged;
+    for (const mod of this.state.modules || []) {
+      if (mod.type === 'harmony' && mod.options?.track && mod.options.track !== 'auto'
+        && resolveMidiTrackIndex(this.state.midiMerged, mod.options.track) < 0) {
+        mod.options = { ...mod.options, track: 'auto' };
+      }
+    }
+    this._applyTimeSignature();
     return this.state.midiMerged;
+  }
+
+  _pruneMidiLayers() {
+    const layers = this.state.midiLayers || [];
+    const kept = layers.filter((layer) => layer && Array.isArray(layer.notes) && layer.notes.length);
+    if (kept.length !== layers.length) this.state.midiLayers = kept;
+    return layers.length - kept.length;
+  }
+
+  _deleteMidiLayer(layerId) {
+    const layers = this.state.midiLayers || [];
+    const layer = layers.find((item) => item.id === layerId);
+    if (!layer) return;
+    const midi = this.state.midiMerged || this._rebuildMidiMerged();
+    const removed = (midi.tracks || []).filter((track) => track.layerId === layerId).map((track) => track.index);
+    const mod = this._midiMasterModule();
+    if (mod?.options && removed.length) {
+      const drop = (array) => {
+        if (!Array.isArray(array)) return array;
+        return array.filter((_, index) => index < removed[0] || index > removed[removed.length - 1]);
+      };
+      mod.options.trackColors = drop(mod.options.trackColors);
+      mod.options.trackDepths = drop(mod.options.trackDepths);
+      mod.options.trackMutes = drop(mod.options.trackMutes);
+      mod.options.trackSolos = drop(mod.options.trackSolos);
+      if (Array.isArray(mod.options.trackOrder)) {
+        mod.options.trackOrder = mod.options.trackOrder
+          .filter((value) => !removed.includes(value))
+          .map((value) => value - removed.filter((index) => index < value).length);
+      }
+    }
+    this.state.midiLayers = layers.filter((item) => item !== layer);
+    const layerModules = this.state.modules.filter((item) => item.options?.midiId === layerId);
+    if (layerModules.length) {
+      this.state.modules = this.state.modules.filter((item) => !layerModules.includes(item));
+      this.visualizer.states.clear();
+    }
+    this._rebuildMidiMerged();
+    this._renderMidiBus();
+    this._renderLibrary();
+    this.visualizer.syncOverlay();
+    this._syncCanvasMeta();
+    if (this._selected()?.type === 'harmony') this._syncModuleOptions(this._selected());
+    this._persist();
+    this._toast(`已移除 MIDI 文件 · ${layer.title || layer.fileName || ''}`, 'info', 2800);
+  }
+
+  async _clearMidiFiles() {
+    const layers = this.state.midiLayers || [];
+    if (!layers.length) return;
+    const ok = await this._showConfirm(
+      `清空当前工程已导入的 ${layers.length} 个 MIDI 文件？MIDI 轨道、FL 播放流、和弦与鼓组步进都会随之清空，音频与模块排版不受影响。`,
+      { title: '清空 MIDI', confirmText: '清空', cancelText: '取消' }
+    );
+    if (!ok) return;
+    this.state.midiLayers = [];
+    this.state.midiMerged = null;
+    this.state.midi = null;
+    this.state.drumBoard = { tracks: [], initialized: false };
+    this._renderMidiBus();
+    this._renderDrumBoard();
+    this._renderLibrary();
+    this.visualizer.syncOverlay();
+    this._syncCanvasMeta();
+    if (this._selected()?.type === 'harmony') this._syncModuleOptions(this._selected());
+    this._persist();
+    this._toast('已清空 MIDI，可重新导入', 'info', 2600);
   }
 
   _ensureMidiMaster() {
@@ -6788,8 +8627,14 @@ class NeonScopeApp {
       .filter((note) => note.track !== local)
       .map((note) => ({ ...note, track: note.track > local ? note.track - 1 : note.track }));
     if (Array.isArray(layer.trackNames)) layer.trackNames.splice(local, 1);
+    if (Array.isArray(layer.tracks)) {
+      layer.tracks = layer.tracks.filter((track) => Number(track.index) !== local);
+      layer.tracks.forEach((track, index) => { track.index = index; });
+    }
     layer.trackCount = Math.max(0, (layer.trackCount || 0) - 1);
     layer.noteCount = layer.notes.length;
+    const emptyLayer = !layer.notes.length;
+    if (emptyLayer) this.state.midiLayers = this.state.midiLayers.filter((item) => item !== layer);
     const drop = (array) => {
       if (!Array.isArray(array)) return array;
       if (trackIndex < array.length) array.splice(trackIndex, 1);
@@ -6810,24 +8655,43 @@ class NeonScopeApp {
     if (this.state.selectedId === mod.id) this._syncSelectionUI(mod.id);
     this._renderMidiBus();
     this._persist();
-    this._toast(`已删除 MIDI 轨道 · ${info.trackName || info.name || trackIndex + 1}`, 'info', 2400);
+    this._toast(`已删除 MIDI 轨道 · ${info.trackName || info.name || trackIndex + 1}${emptyLayer ? '（该 MIDI 已没有轨道，已从列表移除）' : ''}`, 'info', 2600);
   }
 
   _renderMidiBus() {
     if (!this.dom.midiBusList) return;
     const layers = this.state.midiLayers || [];
     const midi = this.state.midiMerged || this._rebuildMidiMerged();
+    const escape = (value) => String(value).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
     if (this.dom.midiBusCount) this.dom.midiBusCount.textContent = midi?.trackCount || 0;
     if (!layers.length || !midi?.trackCount) {
       this.dom.midiBusList.innerHTML = '<div class="midi-bus-empty">还没有 MIDI。一次可以选择多个 .mid / .midi 文件，所有轨道会强制合并进同一个 3D 钢琴卷帘模块。</div>';
       return;
     }
-    const mod = this._midiMasterModule() || this._ensureMidiMaster();
+    const mod = this._midiMasterModule();
+    if (!mod) {
+      // The 3D module is optional: without it the bus is read-only but still
+      // shows exactly which files and tracks the project is carrying.
+      const files = layers.map((layer, index) => {
+        const names = (layer.trackNames || []).map((name) => escape(name)).join(' / ');
+        return `<div class="midi-bus-file">
+          <span class="midi-bus-file-no">${String(index + 1).padStart(2, '0')}</span>
+          <span class="midi-bus-file-main"><strong>${escape(layer.title || layer.fileName || 'MIDI')}</strong><em>${names || '—'}</em></span>
+          <span class="midi-bus-file-meta">${Number(layer.trackCount) || 0} TRACKS<br/>${(layer.notes || []).length} NOTES · ${Math.round(Number(layer.bpm) || 0)} BPM</span>
+          <button type="button" class="midi-bus-file-remove" data-bus-file-remove="${escape(layer.id)}" title="移除此 MIDI 文件（只影响工程，不删除磁盘文件）">×</button>
+        </div>`;
+      }).join('');
+      this.dom.midiBusList.innerHTML = `<div class="midi-bus-empty">MIDI 3D 模块已被删除，MIDI 数据仍然保留。当前工程实际载入：<strong>${layers.length} 个文件 · ${midi.trackCount} 条轨道 · ${midi.noteCount || 0} 个音符</strong>。
+        <div class="midi-bus-actions"><button type="button" class="mini-action" data-bus-create>创建 MIDI 3D 模块</button><button type="button" class="mini-action" data-bus-clear>清空全部 MIDI</button></div>
+        创建后即可在这里管理轨道颜色与深度；也可以从「模块库 → MIDI 钢琴卷帘」添加。</div>
+        <div class="midi-bus-files">${files}</div>`;
+      return;
+    }
+    if (!mod.options?.midiMaster) mod.options = { ...(mod.options || {}), midiMaster: true };
     const busId = mod.id;
     const options = mod.options || {};
     const value = (key, fallback) => options[key] === undefined || options[key] === null || options[key] === '' ? fallback : options[key];
-    const escape = (value) => String(value).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-    const palette = [this.state.settings.accent || '#ff4f8b', '#68e8ff', '#a98bff', '#ffc46b', '#b9ff8a', '#ff8a6b'];
+    const palette = [this.state.settings.accent || '#ff4f8b', SCHEME_COLORS[1], SCHEME_COLORS[3], SCHEME_COLORS[2], '#b9ff8a', '#ff8a6b'];
     const fonts = [['Bahnschrift', 'Bahnschrift'], ['Segoe UI', 'Segoe UI'], ['Microsoft YaHei UI', '微软雅黑'], ['Georgia', 'Georgia'], ['Cascadia Code', 'Cascadia Code']];
     const colors = Array.isArray(options.trackColors) ? options.trackColors : [];
     const depths = Array.isArray(options.trackDepths) ? options.trackDepths : [];
@@ -6836,13 +8700,13 @@ class NeonScopeApp {
     const depthValue = Number(value('trackDepth', 275));
     const defaultDepth = Number.isFinite(depthValue) ? depthValue : 275;
     const checkbox = (key, label) => `<label class="check-row compact"><input type="checkbox" data-bus-layer="${busId}" data-bus-key="${key}" ${value(key, true) ? 'checked' : ''}/><span>${label}</span></label>`;
-    const colorControl = (key, label) => `<label class="module-option-field module-option-color"><span>${label}</span><input type="color" data-bus-layer="${busId}" data-bus-key="${key}" value="${/^#[0-9a-fA-F]{6}$/.test(String(value(key, '#C7F8FF'))) ? value(key, '#C7F8FF') : '#C7F8FF'}" /></label>`;
+    const colorControl = (key, label) => `<label class="module-option-field module-option-color"><span>${label}</span><input type="color" data-bus-layer="${busId}" data-bus-key="${key}" ${this._colorInputAttrs(value(key, '#C7F8FF'))} /></label>`;
     const selectControl = (key, label, opts, fallback = opts[0]?.[0]) => `<label class="module-option-field"><span>${label}</span><select data-bus-layer="${busId}" data-bus-key="${key}">${opts.map(([v, t]) => `<option value="${v}" ${String(value(key, fallback)) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`;
     const rangeControl = (key, label, min, max, step, fallback, unit = '') => `<div class="field-row module-option-range"><label class="field-label">${label} <output data-bus-output="${busId}:${key}">${Math.round(Number(value(key, fallback)))}${unit}</output></label><input type="range" data-bus-layer="${busId}" data-bus-key="${key}" min="${min}" max="${max}" step="${step}" value="${value(key, fallback)}" /></div>`;
     const order = this._midiTrackOrder(mod, midi);
     const trackRows = order.map((trackIndex, orderIndex) => {
       const track = midi.tracks[trackIndex] || { name: `Track ${trackIndex + 1}` };
-      const color = /^#[0-9a-fA-F]{6}$/.test(colors[trackIndex] || '') ? colors[trackIndex] : palette[trackIndex % palette.length];
+      const color = isHexColor(colors[trackIndex]) ? colors[trackIndex] : palette[trackIndex % palette.length];
       const depth = clamp(Number(depths[trackIndex] ?? defaultDepth) || 0, 0, 500);
       const name = escape(track.name || `Track ${trackIndex + 1}`);
       return `<div class="midi-track-row" data-bus-track="${trackIndex}" data-bus-layer="${busId}">
@@ -6852,7 +8716,7 @@ class NeonScopeApp {
         <button type="button" class="midi-track-ms midi-track-move" data-bus-down="${trackIndex}" data-bus-layer="${busId}" title="下移（更近）">↓</button>
         <button type="button" class="midi-track-ms ${mutes[trackIndex] ? 'active mute' : ''}" data-bus-mute="${trackIndex}" data-bus-layer="${busId}" title="静音">M</button>
         <button type="button" class="midi-track-ms ${solos[trackIndex] ? 'active solo' : ''}" data-bus-solo="${trackIndex}" data-bus-layer="${busId}" title="独奏">S</button>
-        <input type="color" data-bus-color="${trackIndex}" data-bus-layer="${busId}" value="${color}" title="轨道颜色" />
+        <input type="color" data-bus-color="${trackIndex}" data-bus-layer="${busId}" ${this._colorInputAttrs(color, '#FF4F8B', '轨道颜色')} />
         <input type="range" data-bus-depth="${trackIndex}" data-bus-layer="${busId}" min="0" max="500" step="5" value="${depth}" title="轨道深度" />
         <output data-bus-depth-out="${busId}:${trackIndex}">${Math.round(depth)}</output>
         <button type="button" class="midi-track-ms midi-track-delete" data-bus-delete="${trackIndex}" data-bus-layer="${busId}" title="删除轨道（也可 Ctrl+Shift+左键）">×</button>
@@ -6865,7 +8729,7 @@ class NeonScopeApp {
       <input type="range" data-bus-layer="${busId}" data-bus-key="midiOffset" min="-2000" max="2000" step="10" value="${offset}" />
       <output data-bus-output="${busId}:midiOffset">${offsetLabel}</output>
     </div><details class="midi-bus-layer" data-bus-card="${busId}" open>
-      <summary><span class="midi-bus-layer-name">MIDI 3D 合并层</span><em>${midi.noteCount || 0} NOTES · ${midi.trackCount} TRACKS · ${layers.length} FILES</em><button type="button" class="mini-action" data-bus-select="${busId}">定位</button></summary>
+      <summary><span class="midi-bus-layer-name">MIDI 3D 合并层</span><em>${midi.noteCount || 0} NOTES · ${midi.trackCount} TRACKS · ${layers.length} FILES</em><button type="button" class="mini-action" data-bus-clear title="清空全部已导入的 MIDI">清空</button><button type="button" class="mini-action" data-bus-select="${busId}">定位</button></summary>
       <div class="midi-bus-grid">
         ${selectControl('noteStyle', '音符样式', [['rect', '长方形'], ['rounded', '圆角长方形']], 'rect')}
         ${checkbox('autoSpeed', '跟随 MIDI BPM')}
@@ -6910,7 +8774,7 @@ class NeonScopeApp {
       if (colorIndex) {
         const index = Number(colorIndex.dataset.busColor);
         const colors = Array.isArray(mod.options?.trackColors) ? mod.options.trackColors.slice() : [];
-        colors[index] = colorIndex.value;
+        colors[index] = colorIndex.dataset.color8 || colorIndex.value;
         mod.options = { ...(mod.options || {}), trackColors: colors };
         this._persist();
         return;
@@ -6931,6 +8795,7 @@ class NeonScopeApp {
       let value;
       if (e.target.type === 'checkbox') value = !!e.target.checked;
       else if (e.target.type === 'range') value = Number(e.target.value);
+      else if (e.target.type === 'color') value = normalizeHexInput(e.target.dataset.color8 || e.target.value, '#C7F8FF');
       else value = e.target.value;
       mod.options = { ...(mod.options || {}), [key]: value };
       if (e.target.type === 'range') {
@@ -6943,6 +8808,24 @@ class NeonScopeApp {
       this._persist();
     });
     list.addEventListener('click', (e) => {
+      if (e.target.closest('[data-bus-create]')) {
+        const master = this._ensureMidiMaster();
+        this._renderMidiBus();
+        this._renderLibrary();
+        this._syncSelectionUI(master.id);
+        this._persist();
+        this._toast('MIDI 3D 模块已创建，可继续管理轨道', 'success', 2600);
+        return;
+      }
+      if (e.target.closest('[data-bus-clear]')) {
+        this._clearMidiFiles();
+        return;
+      }
+      const removeFile = e.target.closest('[data-bus-file-remove]');
+      if (removeFile) {
+        this._deleteMidiLayer(removeFile.dataset.busFileRemove);
+        return;
+      }
       const deleteTrack = e.target.closest('[data-bus-delete]');
       if (deleteTrack) {
         const mod = this._busMidiModule(deleteTrack.dataset.busLayer);
@@ -7025,6 +8908,280 @@ class NeonScopeApp {
         solo.classList.toggle('solo', solos[index]);
         this._persist();
       }
+    });
+  }
+
+  // ── Drum step board ───────────────────────────────────────────────────────
+
+  _sanitizeDrumTracks(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const raw of list.slice(0, DRUM_TRACK_LIMIT)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const pitches = Array.isArray(raw.pitches)
+        ? [...new Set(raw.pitches.map((value) => Math.round(Number(value)))
+          .filter((value) => Number.isInteger(value) && value >= 0 && value <= 127))].slice(0, 16)
+        : [];
+      const channelRaw = Number(raw.channel);
+      const channel = raw.channel === null || raw.channel === undefined || raw.channel === ''
+        || !Number.isInteger(channelRaw) || channelRaw < 0 || channelRaw > 15 ? null : channelRaw;
+      const pattern = Array.isArray(raw.pattern)
+        ? raw.pattern.slice(0, 64).map((value) => clamp(Number(value) || 0, 0, 1))
+        : [];
+      out.push({
+        id: typeof raw.id === 'string' && raw.id ? raw.id : uid('drum'),
+        name: String(raw.name || `DRUM ${out.length + 1}`).slice(0, 24),
+        color: isHexColor(raw.color) ? normalizeHexInput(raw.color, '#FF4F8B') : GM_DRUMS[out.length % GM_DRUMS.length].color,
+        pitches,
+        channel,
+        pattern,
+      });
+    }
+    return out;
+  }
+
+  _ensureDrumBoard() {
+    if (!this.state.drumBoard) this.state.drumBoard = { tracks: [], initialized: false };
+    const board = this.state.drumBoard;
+    if (board.initialized) return false;
+    if (board.tracks.length) {
+      board.initialized = true;
+      return false;
+    }
+    const suggested = suggestDrumTracks(this.state.midiMerged || this.state.midi, DRUM_TRACK_LIMIT);
+    if (!suggested.length) return false;
+    const steps = this._drumSteps();
+    board.initialized = true;
+    board.tracks = suggested.map((track) => ({ id: uid('drum'), channel: null, pattern: emptyPattern(steps), ...track }));
+    return true;
+  }
+
+  _drumSteps() {
+    return stepCountFor(resolveTimeSignature(this.state.info, this.state.midiMerged || this.state.midi));
+  }
+
+  _drumTempo() {
+    const manual = Number(this.state.info?.bpm);
+    if (Number.isFinite(manual) && manual > 0) return manual;
+    return this.audio?.manualBpm || this.audio?.track?.bpm || this.state.midiMerged?.bpm || 120;
+  }
+
+  /** Fill board rows from the MIDI bar under the playhead (sequencer "record"). */
+  _sampleDrumPattern(indexes = null, { quiet = false } = {}) {
+    const board = this.state.drumBoard;
+    if (!board?.tracks.length) return 0;
+    const midi = this.state.midiMerged || this.state.midi;
+    const sig = resolveTimeSignature(this.state.info, midi);
+    const steps = stepCountFor(sig);
+    const time = Number(this.audio?.getTime?.()) || 0;
+    const source = board.tracks.map((track) => ({ pitches: track.pitches, channel: track.channel }));
+    const { rows } = drumStepRows(source, midi, { time, bpm: this._drumTempo(), sig });
+    let hits = 0;
+    rows.forEach((row, index) => {
+      if (indexes && !indexes.includes(index)) return;
+      const track = board.tracks[index];
+      if (!track) return;
+      track.pattern = row.values.map((value) => (value > 0 ? value : 0));
+      hits += track.pattern.filter((value) => value > 0).length;
+    });
+    this._renderDrumBoard();
+    this._persist();
+    if (!quiet) {
+      this._toast(hits ? `已按当前小节填充 ${hits} 个步进` : '当前小节没有可采样的鼓点', hits ? 'success' : 'info', 2600);
+    }
+    return hits;
+  }
+
+  _applyTimeSignature() {
+    const sig = resolveTimeSignature(this.state.info, this.state.midiMerged || this.state.midi);
+    this.audio?.setTimeSignature(sig);
+    const d = this.dom || {};
+    if (d.infoTimeSig) {
+      d.infoTimeSig.placeholder = sig.source === 'midi' ? `${formatTimeSignature(sig)} · MIDI` : '4/4';
+      d.infoTimeSig.classList.toggle('invalid', !!this.state.info.timeSignature && !parseTimeSignature(this.state.info.timeSignature));
+    }
+    if (d.infoKey) {
+      d.infoKey.classList.toggle('invalid', !!this.state.info.key && !parseKey(this.state.info.key));
+    }
+    return sig;
+  }
+
+  _renderDrumBoard() {
+    const list = this.dom.drumBoardList;
+    if (!list) return;
+    const tracks = this.state.drumBoard?.tracks || [];
+    const sig = resolveTimeSignature(this.state.info, this.state.midiMerged || this.state.midi);
+    const steps = stepCountFor(sig);
+    const beats = Math.max(1, Number(sig.beats) || 4);
+    if (this.dom.drumBoardCount) this.dom.drumBoardCount.textContent = `${tracks.length} / ${DRUM_TRACK_LIMIT}`;
+    if (this.dom.drumBoardAddBtn) this.dom.drumBoardAddBtn.disabled = tracks.length >= DRUM_TRACK_LIMIT;
+    if (!tracks.length) {
+      list.innerHTML = '<div class="midi-bus-empty">还没有鼓轨。点「＋ 添加鼓轨」或用「从 MIDI 识别」抓取打击乐通道（Channel 10），然后在网格上点击 / 拖动编排步进。上限 7 条。</div>';
+      return;
+    }
+    const escape = (value) => String(value).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const beatHeader = Array.from({ length: beats }, (_, beat) => `<span class="drum-board-beat">${beat + 1}</span>`).join('');
+    const rows = tracks.map((track, index) => {
+      const color = isHexColor(track.color) ? track.color : '#FF4F8B';
+      const pattern = Array.isArray(track.pattern) ? track.pattern : [];
+      const cells = Array.from({ length: steps }, (_, step) => {
+        const value = clamp(Number(pattern[step]) || 0, 0, 1);
+        const style = value > 0
+          ? `background:${withAlpha(color, 0.35 + value * 0.6)};border-color:${withAlpha(color, 0.75)}`
+          : '';
+        return `<button type="button" class="drum-step${value > 0 ? ' on' : ''}${step % STEPS_PER_BEAT === 0 ? ' beat' : ''}" data-drum-step="${index}" data-step-index="${step}" style="${style}" title="第 ${step + 1} 步"></button>`;
+      }).join('');
+      const pitches = (track.pitches || []).join(', ');
+      return `<div class="drum-board-row" data-drum-row="${index}">
+        <div class="drum-board-meta">
+          <input type="color" data-drum-color="${index}" ${this._colorInputAttrs(color, '#FF4F8B', '鼓轨颜色')} />
+          <input type="text" class="drum-board-name" data-drum-name="${index}" value="${escape(track.name)}" maxlength="24" title="鼓轨名称（采样音高：${escape(pitches) || '跟随通道'}）" />
+        </div>
+        <div class="drum-board-steps" style="--steps:${steps}">${cells}</div>
+        <span class="drum-board-end">
+          <button type="button" class="drum-board-act" data-drum-sample="${index}" title="采样本轨当前小节">⟳</button>
+          <button type="button" class="drum-board-act drum-board-del" data-drum-delete="${index}" title="删除鼓轨">×</button>
+        </span>
+      </div>`;
+    }).join('');
+    list.innerHTML = `<div class="drum-board">
+      <div class="drum-board-head">
+        <span class="drum-board-corner">TRACK</span>
+        <div class="drum-board-steps drum-board-ruler" style="--steps:${steps}">${beatHeader}</div>
+        <span class="drum-board-end"></span>
+      </div>
+      ${rows}
+    </div>`;
+  }
+
+  _bindDrumBoard() {
+    const d = this.dom;
+    const list = d.drumBoardList;
+    if (!list) return;
+    let paint = null;
+    const paintCell = (cell) => {
+      if (!paint) return false;
+      const track = this.state.drumBoard.tracks[Number(cell.dataset.drumStep)];
+      const step = Number(cell.dataset.stepIndex);
+      if (!track || !Number.isInteger(step)) return false;
+      if (!Array.isArray(track.pattern)) track.pattern = emptyPattern(this._drumSteps());
+      if ((Number(track.pattern[step]) || 0) === paint.value) return false;
+      track.pattern[step] = paint.value;
+      const color = isHexColor(track.color) ? track.color : '#FF4F8B';
+      cell.classList.toggle('on', paint.value > 0);
+      cell.style.background = paint.value > 0 ? withAlpha(color, 0.95) : '';
+      cell.style.borderColor = paint.value > 0 ? withAlpha(color, 0.75) : '';
+      paint.dirty = true;
+      return true;
+    };
+    const endPaint = () => {
+      if (!paint) return;
+      const dirty = paint.dirty;
+      paint = null;
+      if (dirty) this._persist();
+    };
+    list.addEventListener('pointerdown', (e) => {
+      const cell = e.target.closest('[data-drum-step]');
+      if (!cell || e.button !== 0) return;
+      e.preventDefault();
+      const track = this.state.drumBoard.tracks[Number(cell.dataset.drumStep)];
+      if (!track) return;
+      if (!Array.isArray(track.pattern)) track.pattern = emptyPattern(this._drumSteps());
+      const step = Number(cell.dataset.stepIndex);
+      paint = { value: (Number(track.pattern[step]) || 0) > 0 ? 0 : 1, dirty: false };
+      paintCell(cell);
+      try { list.setPointerCapture(e.pointerId); } catch { /* optional */ }
+    });
+    list.addEventListener('pointermove', (e) => {
+      if (!paint) return;
+      const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-drum-step]');
+      if (cell) paintCell(cell);
+    });
+    list.addEventListener('pointerup', endPaint);
+    list.addEventListener('pointercancel', endPaint);
+    window.addEventListener('pointerup', endPaint);
+    list.addEventListener('contextmenu', (e) => {
+      const cell = e.target.closest('[data-drum-step]');
+      if (!cell) return;
+      e.preventDefault();
+      const track = this.state.drumBoard.tracks[Number(cell.dataset.drumStep)];
+      const step = Number(cell.dataset.stepIndex);
+      if (!track || !Array.isArray(track.pattern)) return;
+      track.pattern[step] = 0;
+      cell.classList.remove('on');
+      cell.style.background = '';
+      cell.style.borderColor = '';
+      this._persist();
+    });
+    list.addEventListener('input', (e) => {
+      const tracks = this.state.drumBoard.tracks;
+      const nameEl = e.target.closest('[data-drum-name]');
+      if (nameEl) {
+        const track = tracks[Number(nameEl.dataset.drumName)];
+        if (track) track.name = nameEl.value.slice(0, 24);
+        this._persist();
+        return;
+      }
+      const colorEl = e.target.closest('[data-drum-color]');
+      if (colorEl) {
+        const track = tracks[Number(colorEl.dataset.drumColor)];
+        if (track) {
+          track.color = colorEl.dataset.color8 || colorEl.value;
+          this._renderDrumBoard();
+        }
+        this._persist();
+      }
+    });
+    list.addEventListener('click', (e) => {
+      const sample = e.target.closest('[data-drum-sample]');
+      if (sample) {
+        this._sampleDrumPattern([Number(sample.dataset.drumSample)]);
+        return;
+      }
+      const del = e.target.closest('[data-drum-delete]');
+      if (!del) return;
+      const index = Number(del.dataset.drumDelete);
+      const [removed] = this.state.drumBoard.tracks.splice(index, 1);
+      this._renderDrumBoard();
+      this._persist();
+      if (removed) this._toast(`已删除鼓轨 · ${removed.name}`, 'info', 2200);
+    });
+    d.drumBoardAddBtn?.addEventListener('click', () => {
+      const tracks = this.state.drumBoard.tracks;
+      if (tracks.length >= DRUM_TRACK_LIMIT) {
+        this._toast(`鼓轨上限为 ${DRUM_TRACK_LIMIT} 条`, 'error');
+        return;
+      }
+      const preset = GM_DRUMS[tracks.length % GM_DRUMS.length];
+      tracks.push({
+        id: uid('drum'), name: preset.name, color: preset.color,
+        pitches: preset.pitches.slice(0, 2), channel: null, pattern: emptyPattern(this._drumSteps()),
+      });
+      this.state.drumBoard.initialized = true;
+      this._renderDrumBoard();
+      this._persist();
+      this.sfx?.play('module');
+    });
+    d.drumBoardAutoBtn?.addEventListener('click', () => {
+      const midi = this.state.midiMerged || this.state.midi;
+      const suggested = suggestDrumTracks(midi, DRUM_TRACK_LIMIT);
+      if (!suggested.length) {
+        this._toast('MIDI 中没有打击乐通道（Channel 10）的音符', 'error');
+        return;
+      }
+      const steps = this._drumSteps();
+      this.state.drumBoard.tracks = suggested.map((track) => ({ id: uid('drum'), channel: null, pattern: emptyPattern(steps), ...track }));
+      this.state.drumBoard.initialized = true;
+      this._sampleDrumPattern(null, { quiet: true });
+      this._toast(`已识别 ${suggested.length} 条鼓轨，并按当前小节填入步进`, 'success', 3200);
+    });
+    d.drumBoardSampleBtn?.addEventListener('click', () => this._sampleDrumPattern());
+    d.drumBoardClearBtn?.addEventListener('click', () => {
+      if (!this.state.drumBoard.tracks.length) return;
+      this.state.drumBoard.tracks = [];
+      this.state.drumBoard.initialized = true;
+      this._renderDrumBoard();
+      this._persist();
     });
   }
 
@@ -7210,8 +9367,8 @@ class NeonScopeApp {
 
   _applyUserPalette() {
     const s = this.state.settings;
-    const bg = /^#[0-9a-fA-F]{6}$/.test(s.bgColor || '') ? s.bgColor : '#1a0b22';
-    const accent = /^#[0-9a-fA-F]{6}$/.test(s.accent || '') ? s.accent : '#ff4f8b';
+    const bg = isHexColor(s.bgColor) ? s.bgColor : '#1a0b22';
+    const accent = isHexColor(s.accent) ? s.accent : '#ff4f8b';
     const root = document.documentElement;
     const set = (name, value) => root.style.setProperty(name, value);
     set('--paper-bg', mixHex(bg, '#ffffff', 0.91));
@@ -7253,29 +9410,50 @@ class NeonScopeApp {
     set('--dim', mixHex(colors.text, colors.bg, 0.68));
     const textRgb = hexToRgb(colors.text);
     set('--line', `rgba(${textRgb.r}, ${textRgb.g}, ${textRgb.b}, 0.12)`);
-    if (this.dom.themeBg) this.dom.themeBg.value = colors.bg;
-    if (this.dom.themeWindow) this.dom.themeWindow.value = colors.window;
-    if (this.dom.themeText) this.dom.themeText.value = colors.text;
-    if (this.dom.themeChart) this.dom.themeChart.value = s.themeChart;
+    if (this.dom.themeBg) this._setColorInputValue(this.dom.themeBg, colors.bg);
+    if (this.dom.themeWindow) this._setColorInputValue(this.dom.themeWindow, colors.window);
+    if (this.dom.themeText) this._setColorInputValue(this.dom.themeText, colors.text);
+    if (this.dom.themeChart) this._setColorInputValue(this.dom.themeChart, s.themeChart);
     if (this.dom.themeChartFollow) this.dom.themeChartFollow.value = s.themeChartFollow;
     this._syncRangeTrackColor(colors.bg);
     this.visualizer?.applyBackgroundSettings();
+    this._emitPluginEvent('theme', {
+      accent: s.accent,
+      palette: { bg: colors.bg, window: colors.window, text: colors.text, chart: colors.chart },
+    });
     if (!noPersist) this._persist();
     if (!silent) this._toast('界面四色已更新', 'info', 1600);
   }
 
   _setThemeColor(key, value) {
-    if (!/^#[0-9a-fA-F]{6}$/.test(value)) return;
+    if (!isHexColor(value)) return;
     if (key === 'themeChart') this.state.settings.themeChartFollow = 'custom';
-    this.state.settings[key] = value;
+    this.state.settings[key] = normalizeHexInput(value, this.state.settings[key]);
     this._applyThemePalette({ silent: true });
+  }
+
+  _setColorInputValue(input, color) {
+    if (!input) return;
+    const value = normalizeHexInput(color, '#FF4F8B');
+    input.value = value.slice(0, 7);
+    input.dataset.color8 = value;
+    const alpha = hexAlpha(value);
+    input.title = `${value.slice(0, 7).toUpperCase()} · ${Math.round(alpha * 100)}%`;
   }
 
   _applyAccent(hex, alpha = this.state.settings.accentAlpha ?? 1, { silent = false, noPersist = false } = {}) {
     const value = normalizeHexInput(hex);
-    const a = clamp(Number(alpha), 0, 1);
+    const a = clamp(Number(alpha), 0, 1) * hexAlpha(value);
     this.state.settings.accent = value;
     this.state.settings.accentAlpha = Number.isFinite(a) ? a : 1;
+    // The palette derives accent from themeChart on every launch, so a user
+    // pick must also become the custom chart color or it resets on restart.
+    if (!silent && !noPersist) {
+      this.state.settings.themeChartFollow = 'custom';
+      this.state.settings.themeChart = value;
+      if (this.dom.themeChartFollow) this.dom.themeChartFollow.value = 'custom';
+      if (this.dom.themeChart) this._setColorInputValue(this.dom.themeChart, value);
+    }
     const rgb = hexToRgb(value);
     const rgbaValue = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${this.state.settings.accentAlpha})`;
     const root = document.documentElement;
@@ -7355,12 +9533,15 @@ class NeonScopeApp {
     return this._colorTarget === target;
   }
 
-  _openColorPicker(target) {
+  _openColorPicker(target, options = {}) {
     const mod = this._selected();
     if (target === 'module' && !mod) return;
     let color = this.state.settings.accent;
     let alpha = this.state.settings.accentAlpha ?? 1;
-    if (target === 'module') {
+    if (options.color) {
+      color = options.color;
+      alpha = options.alpha ?? hexAlpha(color);
+    } else if (target === 'module') {
       color = mod.color || this.state.settings.accent;
       alpha = mod.color ? (mod.colorAlpha ?? 1) : (this.state.settings.accentAlpha ?? 1);
     } else if (target === 'background') {
@@ -7368,6 +9549,7 @@ class NeonScopeApp {
       alpha = this.state.settings.bgColorAlpha ?? 1;
     }
     this._colorTarget = target;
+    this._colorApply = typeof options.apply === 'function' ? options.apply : null;
     this._loadPickerFromColor(color, alpha);
     this._openModal('color');
     this._renderColorField();
@@ -7491,7 +9673,11 @@ class NeonScopeApp {
       const rgb = this._pickerRgb();
       const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
       const alpha = clamp(this._picker.a, 0, 1);
-      if (this._colorTarget === 'accent') {
+      const apply = this._colorApply;
+      this._colorApply = null;
+      if (apply) {
+        apply(hex, alpha);
+      } else if (this._colorTarget === 'accent') {
         this._applyAccent(hex, alpha);
       } else if (this._colorTarget === 'module') {
         const mod = this._selected();
@@ -7514,6 +9700,47 @@ class NeonScopeApp {
       }
       this._closeModal('color');
     });
+  }
+
+  _bindAlphaColorInputs() {
+    const pick = (target) => {
+      if (!target?.closest) return null;
+      const direct = target.closest('input[type="color"]');
+      if (direct) return direct;
+      const label = target.closest('label');
+      return label?.querySelector('input[type="color"]') || null;
+    };
+    document.addEventListener('click', (e) => {
+      const input = pick(e.target);
+      if (!input || this.state.exporting) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
+    document.addEventListener('pointerdown', (e) => {
+      const input = pick(e.target);
+      if (!input || this.state.exporting) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const current = input.dataset.color8 || input.value || '#FF4F8B';
+      this._openColorPicker('custom', {
+        color: current,
+        alpha: hexAlpha(current),
+        apply: (hex, alpha) => {
+          const value = withAlpha(hex, alpha);
+          this._setColorInputValue(input, value);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        },
+      });
+    }, true);
+  }
+
+  _colorInputAttrs(value, fallback = '#FF4F8B', label = '') {
+    const full = isHexColor(value) ? normalizeHexInput(value, fallback) : normalizeHexInput(fallback, '#FF4F8B');
+    const alpha = hexAlpha(full);
+    const alphaText = `${full.slice(0, 7)} · ${Math.round(alpha * 100)}%`;
+    const title = label ? `${label} · ${alphaText}` : alphaText;
+    return `value="${full.slice(0, 7)}" data-color8="${full}" title="${title}"`;
   }
 
   _bindModuleMenuUI() {
@@ -7647,18 +9874,12 @@ class NeonScopeApp {
     const profile = this._hardwareProfile();
     const auto = this.state.settings.hardwareAuto !== false;
     if (auto) {
-      let scale = 60;
       let fft = 2048;
-      if (profile.cores >= 12 && profile.memory >= 16) { scale = 100; fft = 8192; }
-      else if (profile.cores >= 8 && profile.memory >= 8) { scale = 85; fft = 4096; }
-      else if (profile.cores >= 4) { scale = 70; fft = 2048; }
+      if (profile.cores >= 12 && profile.memory >= 16) fft = 8192;
+      else if (profile.cores >= 8 && profile.memory >= 8) fft = 4096;
       const cpuBudget = clamp(Number(this.state.settings.cpuBudget) || 100, 25, 100);
-      const gpuBudget = clamp(Number(this.state.settings.gpuBudget) || 100, 25, 100);
-      const vramBudget = clamp(Number(this.state.settings.vramBudget) || 80, 25, 100);
       if (cpuBudget <= 40) fft = Math.min(fft, 2048);
       else if (cpuBudget <= 60) fft = Math.min(fft, 4096);
-      scale = Math.round(scale * (0.55 + gpuBudget / 100 * 0.45) * (0.7 + vramBudget / 100 * 0.3));
-      this.state.settings.previewScale = clamp(scale, 50, 120);
       this.state.settings.fftSize = fft;
       this.state.settings.computeArchitecture = 'deferred';
       this.state.settings.renderArchitecture = profile.cores <= 6 ? 'performance' : 'adaptive';
@@ -7678,13 +9899,8 @@ class NeonScopeApp {
   _syncQualityInputs() {
     const s = this.state.settings;
     if (this.dom.fftSize) this.dom.fftSize.value = String(s.fftSize ?? 8192);
-    if (this.dom.previewScale) {
-      this.dom.previewScale.value = String(s.previewScale ?? 100);
-      if (this.dom.previewScaleOut) this.dom.previewScaleOut.textContent = `${s.previewScale ?? 100}%`;
-    }
     if (this.dom.computeArchitecture) this.dom.computeArchitecture.value = s.computeArchitecture || 'deferred';
     if (this.dom.renderArchitecture) this.dom.renderArchitecture.value = s.renderArchitecture || 'adaptive';
-    if (this.dom.dynamicResolution) this.dom.dynamicResolution.checked = s.dynamicResolution !== false;
   }
 
   _startHardwareMonitor() {
@@ -7768,10 +9984,8 @@ class NeonScopeApp {
     const s = this.state.settings;
     s.hardwareAuto = false;
     if (this.dom.hardwareAuto) this.dom.hardwareAuto.checked = false;
-    s.previewScale = Math.max(50, (Number(s.previewScale) || 100) - 10);
     s.computeArchitecture = 'deferred';
     s.renderArchitecture = 'performance';
-    s.dynamicResolution = true;
     const tiers = [1024, 2048, 4096, 8192, 16384];
     const index = tiers.indexOf(Number(s.fftSize));
     s.fftSize = tiers[Math.max(0, index - 1)];
@@ -7790,20 +10004,18 @@ class NeonScopeApp {
   }
 
   async _resetHardwareSettings() {
-    const confirmed = await this._showConfirm('恢复默认硬件设置？当前 FFT、渲染缩放、资源配额与背景模式会重置。', {
+    const confirmed = await this._showConfirm('恢复默认硬件设置？当前 FFT、资源配额与背景模式会重置。', {
       title: '恢复硬件默认', confirmText: '恢复', cancelText: '取消',
     });
     if (!confirmed) return;
     const s = this.state.settings;
     s.hardwareAuto = true;
     s.fftSize = 8192;
-    s.previewScale = 100;
     s.sensitivity = 100;
     s.smoothing = 78;
     s.rendererMode = 'gpu';
     s.computeArchitecture = 'deferred';
     s.renderArchitecture = 'adaptive';
-    s.dynamicResolution = true;
     s.cpuBudget = 100;
     s.gpuBudget = 100;
     s.memBudget = 80;
@@ -7845,7 +10057,6 @@ class NeonScopeApp {
     if (d.hardwareAuto) d.hardwareAuto.checked = s.hardwareAuto !== false;
     if (d.computeArchitecture) d.computeArchitecture.value = s.computeArchitecture || 'deferred';
     if (d.renderArchitecture) d.renderArchitecture.value = s.renderArchitecture || 'adaptive';
-    if (d.dynamicResolution) d.dynamicResolution.checked = s.dynamicResolution !== false;
     for (const [key, input, output] of [
       ['cpuBudget', d.cpuBudget, d.cpuBudgetOut],
       ['gpuBudget', d.gpuBudget, d.gpuBudgetOut],
@@ -7856,13 +10067,14 @@ class NeonScopeApp {
       if (output) output.textContent = `${s[key] ?? (key === 'cpuBudget' || key === 'gpuBudget' ? 100 : 80)}%`;
     }
     if (d.fftSize) d.fftSize.value = String(s.fftSize ?? 8192);
-    if (d.previewScale) {
-      d.previewScale.value = String(s.previewScale ?? 100);
-      d.previewScaleOut.textContent = `${s.previewScale ?? 100}%`;
-    }
     d.watermarkToggle.checked = s.watermark;
     d.scanlineToggle.checked = s.scanlines;
+    if (d.sfxToggle) d.sfxToggle.checked = s.sfx !== false;
+    if (d.sfxVolume) d.sfxVolume.value = String(s.sfxVolume ?? 55);
+    if (d.sfxVolumeOut) d.sfxVolumeOut.textContent = `${s.sfxVolume ?? 55}%`;
     d.autoSave.checked = s.autoSave;
+    if (d.autoSaveIntervalInput) d.autoSaveIntervalInput.value = String(s.autoSaveInterval ?? 360);
+    if (d.restoreAutosaveToggle) d.restoreAutosaveToggle.checked = s.restoreAutosave === true;
     d.uiScale.value = s.uiScale;
     d.uiScaleOut.textContent = `${s.uiScale}%`;
     d.bgMotion.value = s.bgMotion;
@@ -8034,6 +10246,7 @@ class NeonScopeApp {
     this.dom.exportSetup.classList.remove('hidden');
     this.dom.exportProgress.classList.add('hidden');
     this.dom.startExportBtn.classList.remove('hidden');
+    void this._checkHealth();
     this._syncExportUI();
     this._openModal('export');
   }
@@ -8246,6 +10459,12 @@ class NeonScopeApp {
     if (es.format === 'mkv' || es.format === 'mov') {
       warning.push(`${es.format.toUpperCase()} 需要通过本机 FFmpeg 封装，转码时间会明显长于直录。`);
     }
+    if (es.format !== 'webm' && this.state.ffmpegAvailable && this.state.ffmpegFreeBytes >= 0 && duration > 0) {
+      const need = convertTempEstimate(es.bitrate, duration, es.audioBitrate);
+      if (need > this.state.ffmpegFreeBytes) {
+        warning.push(`FFmpeg 转码预计需要约 ${humanBytes(need)} 临时空间，当前临时盘仅剩 ${humanBytes(this.state.ffmpegFreeBytes)}；直录不可用时会直接失败，请先清理磁盘。`);
+      }
+    }
     if (es.quality === 2160) warning.push('4K 实时录制对 GPU/CPU 压力较大，建议保持页面在前台。');
     if (es.fps > 120) warning.push('高帧率录制需要显示器与编码器同时支持，可能触发自动降帧。');
     d.exportWarning.textContent = warning.join(' ');
@@ -8339,7 +10558,7 @@ class NeonScopeApp {
       } else if (result?.blob) {
         downloadBlob(result.blob, result.filename);
         const note = result.note ? ` · ${result.note}` : '';
-        this._toast(`导出完成 · ${result.filename}${note}`, 'success', 5200);
+        this._toast(`导出完成 · ${result.filename}${note}`, 'success', result.note ? 9000 : 5200);
       }
     } catch (err) {
       console.error(err);
@@ -8433,6 +10652,74 @@ class NeonScopeApp {
     this._syncSettingsUI();
   }
 
+  async _listSaveNames() {
+    if (!this._isNative) return [];
+    try {
+      const params = new URLSearchParams({ folder: this.state.settings.savePath || '' });
+      const response = await fetch(`/api/saves?${params.toString()}`, { cache: 'no-store' });
+      if (!response.ok) return [];
+      const data = await response.json().catch(() => ({}));
+      return Array.isArray(data.files) ? data.files : [];
+    } catch { return []; }
+  }
+
+  async _nextArchiveName(base) {
+    const now = new Date();
+    const mmdd = `${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+    let stem = sanitizeFilename(String(base || '').trim() || 'Untitled')
+      .replace(/-{2,}/g, '-')
+      .replace(/^[-.]+|[-.]+$/g, '')
+      .slice(0, 60) || 'Untitled';
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(stem)) stem = `${stem}_`;
+    const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`^${escaped}-${mmdd}-(\\d+)\\.NEON$`, 'i');
+    let max = 0;
+    for (const name of await this._listSaveNames()) {
+      const match = String(name).match(pattern);
+      if (match) max = Math.max(max, Number(match[1]) || 0);
+    }
+    return `${stem}-${mmdd}-${max + 1}.NEON`;
+  }
+
+  async _newArchiveFlow() {
+    if (this.state.exporting) {
+      this._toast('正在导出视频，完成后再新建存档', '', 3200);
+      return;
+    }
+    const confirmed = await this._showConfirm(
+      '新建存档会先把当前工程保存为 .NEON 文件，然后清空舞台并开始新工程。继续吗？',
+      { title: '新建存档', confirmText: '保存并新建', cancelText: '取消' }
+    );
+    if (!confirmed) return;
+    const base = this.state.info.title || this.audio.track?.name || 'Untitled';
+    try {
+      const filename = await this._nextArchiveName(base);
+      const saved = await this._saveArchive({ filename });
+      if (!saved) {
+        this._toast('当前工程未保存成功，已取消新建', 'error', 4200);
+        return;
+      }
+      await this._beginFreshProject(filename);
+    } catch (err) {
+      this._toast(`新建存档失败：${err.message || '未知错误'}`, 'error', 5200);
+    }
+  }
+
+  async _beginFreshProject(filename) {
+    this._skipUnloadSave = true;
+    try {
+      if (this._isNative) {
+        await fetch('/api/autosave', { method: 'DELETE' });
+      } else {
+        await clearAutosaveArchive();
+      }
+    } catch { /* stale autosave is non-fatal */ }
+    try { await this._clearSessionResidue(); } catch { /* non-fatal */ }
+    try { sessionStorage.setItem(NEW_PROJECT_KEY, '1'); } catch { /* optional */ }
+    this._toast(`已保存 ${filename}，正在新建工程…`, 'success', 2200);
+    setTimeout(() => location.reload(), 320);
+  }
+
   async _checkHealth() {
     if (location.protocol === 'file:') {
       this.dom.footerFfmpeg.textContent = 'NEEDS SERVER';
@@ -8443,13 +10730,14 @@ class NeonScopeApp {
     this.state.ffmpegCodecs = info.codecs || [];
     this.state.ffmpegEncoders = info.encoders || [];
     this.state.ffmpegHwVendors = info.hwVendors || [];
+    this.state.ffmpegFreeBytes = Number(info.freeBytes) >= 0 ? Number(info.freeBytes) : -1;
     this.dom.footerFfmpeg.textContent = info.ok ? 'READY · MP4' : 'WEBM ONLY';
     this.dom.footerFfmpeg.style.color = info.ok ? 'var(--lime)' : 'var(--muted)';
     this._syncExportUI();
   }
 
   _persist() {
-    if (!this.state.settings.autoSave) return;
+    this._markDirty();
     this._saveDebounced();
   }
 
@@ -8462,7 +10750,6 @@ class NeonScopeApp {
 
   _saveNow() {
     if (this._skipUnloadSave) return;
-    if (!this.state.settings.autoSave) return;
     if (this._standaloneSettings) {
       const syncPayload = {
         version: 1,
@@ -8482,18 +10769,23 @@ class NeonScopeApp {
     const payload = {
       version: 1,
       settings: this.state.settings,
-      modules: this.state.modules,
-      preset: this.state.preset,
       keybinds: this.keybinds,
-      panelState: this.panelState,
-      subpanelState: this.subpanelState,
-      timelineState: this.timelineState,
-      info: this.state.info,
-      midi: this.state.midi,
-      midiLayers: this.state.midiLayers,
-      animationCues: this.state.animationCues,
       exportSettings: this.exportSettings,
     };
+    if (this.state.settings.autoSave) {
+      Object.assign(payload, {
+        modules: this.state.modules,
+        preset: this.state.preset,
+        panelState: this.panelState,
+        subpanelState: this.subpanelState,
+        timelineState: this.timelineState,
+        info: this.state.info,
+        midi: this.state.midi,
+        midiLayers: (this.state.midiLayers || []).map(({ bytes, ...rest }) => rest),
+        drumBoard: this.state.drumBoard,
+        animationCues: this.state.animationCues,
+      });
+    }
     safeStore(STORAGE_KEY, JSON.stringify(payload));
   }
 
@@ -8503,6 +10795,12 @@ class NeonScopeApp {
     el.textContent = message;
     this.dom.toastStack.appendChild(el);
     while (this.dom.toastStack.children.length > 4) this.dom.toastStack.firstElementChild.remove();
+    this.sfx?.play('toast');
+    if (type === 'success' || type === 'error') {
+      setTimeout(() => {
+        this.sfx?.play(type === 'success' ? 'success' : 'fail');
+      }, 80);
+    }
     setTimeout(() => {
       el.classList.add('leaving');
       setTimeout(() => el.remove(), 220);
