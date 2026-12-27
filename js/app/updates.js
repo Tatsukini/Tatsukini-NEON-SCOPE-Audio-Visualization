@@ -396,7 +396,12 @@ export function updatesMixin(ctx) {
           if (busy || !this.visualizer?.canvas) return;
           busy = true;
           try {
-            offCtx.drawImage(this.visualizer.canvas, 0, 0, off.width, off.height);
+            const v = this.visualizer;
+            if (v.greenOutput) {
+              offCtx.fillStyle='#00ff00';
+              offCtx.fillRect(0,0,off.width,off.height);
+              if(v.stageLayer) offCtx.drawImage(v.stageLayer,0,0,off.width,off.height);
+            } else offCtx.drawImage(v.canvas,0,0,off.width,off.height);
             off.toBlob((blob) => {
               busy = false;
               if (!blob || !this._stageChannel) return;

@@ -412,7 +412,10 @@ export function settingsPowerMixin(ctx) {
         }
         this.dom.bgImageControls.classList.toggle('hidden', s.bgMode !== 'image');
         this.dom.bgColorControls.classList.toggle('hidden', s.bgMode !== 'color');
-        this.dom.bgPreviewLabel.textContent = s.bgMode === 'image'
+        this.motion?.sync();
+        this.dom.bgUploadBtn.hidden = ['milk','video'].includes(s.bgMode);
+        this.dom.bgPreviewLabel.textContent = s.bgMode === 'video' ? 'VIDEO · LIVE'
+          : s.bgMode === 'milk' ? 'MILKDROP · WEBGL 2' : s.bgMode === 'image'
           ? 'IMAGE BACKGROUND'
           : s.bgMode === 'color'
             ? 'SOLID COLOR'
@@ -502,6 +505,13 @@ export function settingsPowerMixin(ctx) {
         try {
           this.visualizer.applyBackgroundSettings();
           const t = this._frame?.time || performance.now() / 1000;
+          if (['milk','video'].includes(this.state.settings.bgMode)) {
+            const source = this.motion?.preview();
+            const g = canvas.getContext('2d');
+            g.clearRect(0,0,canvas.width,canvas.height);
+            if (source) g.drawImage(source,0,0,canvas.width,canvas.height);
+            return;
+          }
           this.visualizer.background.drawPreview(
             canvas,
             canvas.clientWidth,

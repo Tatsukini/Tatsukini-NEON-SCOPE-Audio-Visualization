@@ -252,7 +252,14 @@ internal sealed class MainForm : Form
 
             core.DownloadStarting += OnDownloadStarting;
             core.NewWindowRequested += OnNewWindowRequested;
-            core.PermissionRequested += (_, args) => args.State = CoreWebView2PermissionState.Deny;
+            core.PermissionRequested += (_, args) =>
+        {
+            args.SavesInProfile = false;
+            var local = Uri.TryCreate(args.Uri, UriKind.Absolute, out var source)
+                && source.GetLeftPart(UriPartial.Authority) == new Uri(_server.BaseUrl).GetLeftPart(UriPartial.Authority);
+            args.State = local && args.IsUserInitiated && args.PermissionKind == CoreWebView2PermissionKind.Camera
+                ? CoreWebView2PermissionState.Default : CoreWebView2PermissionState.Deny;
+        };
             core.ProcessFailed += OnProcessFailed;
             core.WebMessageReceived += OnWebMessageReceived;
             _webView.NavigationCompleted += OnNavigationCompleted;
@@ -291,6 +298,9 @@ internal sealed class MainForm : Form
                 _splash = null;
             }
             AppPaths.Log("WebView2 navigation completed.");
+#if STUDIO_SMOKE
+            if (File.Exists(Path.Combine(AppContext.BaseDirectory,"portable.flag"))) RunStudioSmoke();
+#endif
         }
         else
         {
@@ -299,6 +309,71 @@ internal sealed class MainForm : Form
                       "\r\n\r\n日志：\r\n" + AppPaths.LogPath);
         }
     }
+
+#if STUDIO_SMOKE
+    // In-app integration test. Compiled out of production builds.
+    private async void RunStudioSmoke()
+    {
+        try
+        {
+            var web = _webView!.CoreWebView2;
+            await Task.Delay(2300);
+            async Task Click(string selector, string condition)
+            {
+                var script = "(()=>{const a=window.neonScope,b=document.querySelector(" + JsonSerializer.Serialize(selector)
+                    + ");if(!a||!b||b.disabled)return false;b.click();return !!(" + condition + ")})()";
+                if (await web.ExecuteScriptAsync(script) != "true") throw new Exception(selector);
+                AppPaths.Log("CLICK PASS " + selector);
+            }
+            await Click("#alphaNoticeBtn", "!document.body.classList.contains('alpha-locked')");
+            await Click(".lib-item[data-type=particleWave] .lib-add", "a.state.modules.some(m=>m.type==='particleWave')");
+            await Click("#settingsFab", "a._isNative");
+            for(int i=0;i<60;i++)
+            {
+                await Task.Delay(250);
+                if (await web.ExecuteScriptAsync("neonScope._activeModal==='settings' && neonScope._settingsTab==='background'") == "true") break;
+                if (i==59) throw new Exception("settings bridge");
+            }
+            await Click("#bgMode [data-mode=video]", "!document.querySelector('#motionSource').hidden");
+            await Click("#movieMirror", "b.checked===a.state.settings.movieMirror");
+            await Click("#bgMode [data-mode=milk]", "a.state.settings.bgMode==='milk'");
+            await Task.Delay(1500);
+            var state=await web.ExecuteScriptAsync("[neonScope.motion.preview()?.width,document.querySelector('#motionStatus').textContent]");
+            AppPaths.Log("MILK " + state);
+            await Click("#bgMode [data-mode=plasma]", "!a.motion.preview()");
+            if (!state.EndsWith(",\"\"]") || state.StartsWith("[null")) throw new Exception("MilkDrop");
+            var assembly=typeof(MainForm).Assembly;
+            string Read(string path)
+            {
+                var name=assembly.GetManifestResourceNames().Single(n=>n.Replace('\\','/')=="test/"+path);
+                using var reader=new StreamReader(assembly.GetManifestResourceStream(name)!);
+                return reader.ReadToEnd();
+            }
+            foreach(var id in new[]{"stage-key","scene-market","aurora"})
+            {
+                var manifest=Read(id+"/plugin.json");
+                var code=JsonSerializer.Serialize(Read(id+"/index.js"));
+                await web.ExecuteScriptAsync("window.qaLoaded=null;void (async()=>{const manifest="+manifest+";window.qaLoaded=await neonScope._activatePlugin({...manifest,manifest,source:'local:'+manifest.id,code:"+code+",enabled:true})})()");
+                await Task.Delay(500);
+                if(await web.ExecuteScriptAsync("window.qaLoaded")!="true") throw new Exception(id);
+                AppPaths.Log("PLUGIN PASS "+id);
+            }
+            await Click("[data-settings-tab=plugins]","a._settingsTab==='plugins'");
+            await Click("[data-plugin-panel='tatsukini-neon-scene-market:gallery'] section button","a.state.modules[0].type==='particleWave'&&a.state.modules[0].id==='tide'");
+            await Click("[data-plugin-panel='tatsukini-neon-stage-key:key'] input","b.checked");
+            await Click("[data-plugin-panel='tatsukini-neon-stage-key:key'] button","a.visualizer.greenOutput");
+            await Task.Delay(2200);
+            if(_stageForm==null || !_stageForm.TopMost || await web.ExecuteScriptAsync("!!neonScope._stageTimer")!="true")
+                throw new Exception("stage window");
+            await Click("[data-plugin-panel='tatsukini-neon-stage-key:key'] button:last-child","!a.visualizer.greenOutput");
+            await Task.Delay(250);
+            if(_stageForm.TopMost) throw new Exception("stage reset");
+            AppPaths.Log("STUDIO DONE");
+        }
+        catch(Exception e){AppPaths.Log("STUDIO FAIL "+e.Message);}
+        finally{_allowClose=true;Close();}
+    }
+#endif
 
     private void OnDownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
     {
@@ -381,6 +456,10 @@ internal sealed class MainForm : Form
             {
                 case "open-settings":
                     OpenSettingsWindow(doc.RootElement.TryGetProperty("tab", out var tabElement) ? tabElement.GetString() : null);
+                    break;
+                case "stage-topmost":
+                    if (_stageForm != null && !_stageForm.IsDisposed)
+                        _stageForm.TopMost = doc.RootElement.TryGetProperty("enabled", out var top) && top.ValueKind == JsonValueKind.True;
                     break;
                 case "open-stage-window":
                     OpenStageWindow();

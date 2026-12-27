@@ -1,3 +1,4 @@
+import { migrateModule } from '../plugin-compat.js';
 // Copyright (C) 2026 Tatsukini
 // js/app/lifecycle.js — 启动 / 设置加载 / 状态归一化 / 原生桥接基础
 // 由 app.js 的 NeonScopeApp 类方法拆出；通过 Object.assign(NeonScopeApp.prototype, lifecycleMixin(ctx)) 安装。
@@ -277,7 +278,7 @@ export function lifecycleMixin(ctx) {
           }
           if (!['custom', 'bg', 'primary', 'accent'].includes(s.themeChartFollow)) s.themeChartFollow = 'custom';
           if (!isHexColor(s.bgColor)) s.bgColor = DEFAULT_SETTINGS.bgColor;
-          if (!['plasma', 'image', 'color'].includes(s.bgMode)) s.bgMode = 'plasma';
+          if (!['plasma', 'image', 'color', 'video', 'milk'].includes(s.bgMode)) s.bgMode = 'plasma';
           if (!['gpu', 'cpu'].includes(s.rendererMode)) s.rendererMode = 'gpu';
           s.accentAlpha = clamp(Number(s.accentAlpha), 0, 1);
           s.bgColorAlpha = clamp(Number(s.bgColorAlpha), 0, 1);
@@ -547,7 +548,7 @@ export function lifecycleMixin(ctx) {
           }
           if (!['custom', 'bg', 'primary', 'accent'].includes(s.themeChartFollow)) s.themeChartFollow = 'custom';
           if (!isHexColor(s.bgColor)) s.bgColor = DEFAULT_SETTINGS.bgColor;
-          if (!['plasma', 'image', 'color'].includes(s.bgMode)) s.bgMode = 'plasma';
+          if (!['plasma', 'image', 'color', 'video', 'milk'].includes(s.bgMode)) s.bgMode = 'plasma';
           if (!['gpu', 'cpu'].includes(s.rendererMode)) s.rendererMode = 'gpu';
           s.volume = clamp(s.volume, 0, 100);
           s.glow = clamp(s.glow, 0, 100);
@@ -744,7 +745,7 @@ export function lifecycleMixin(ctx) {
     _sanitizeModules(list) {
         const seen = new Set();
         const out = [];
-        for (const raw of list) {
+        for (const raw of list.map(migrateModule)) {
           if (!raw || !MODULE_DEFS[raw.type]) continue;
           const def = MODULE_DEFS[raw.type];
           let id = typeof raw.id === 'string' && raw.id ? raw.id : uid(raw.type);

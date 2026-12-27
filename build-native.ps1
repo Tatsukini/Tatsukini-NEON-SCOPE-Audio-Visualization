@@ -6,6 +6,8 @@
 )
 
 $ErrorActionPreference = "Stop"
+node (Join-Path $PSScriptRoot "sync-version.mjs")
+if ($LASTEXITCODE) { throw "Version sync failed" }
 
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $native = Join-Path $root "native"

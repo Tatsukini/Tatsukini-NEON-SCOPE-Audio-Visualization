@@ -1,7 +1,8 @@
 ﻿// Copyright (C) 2026 Tatsukini
+export const HOST_PLUGIN_API = 3;
 export const APP_VERSION = '0.1.4';
 export const APP_CHANNEL = 'Alpha_Canary';
-export const APP_BUILD = '1222_04';
+export const APP_BUILD = '1228_01';
 // 自用 / dev 构建自带插件管理器；发布给用户的包由 build-native.ps1 -ForDistribution
 // 把它改成 false，程序本体不再带管理器，改由设置页下载。
 export const APP_ADDON_MANAGER_BUNDLED = true;
@@ -174,6 +175,10 @@ glyph: '▦',
 about: 'ANSI 1/3、1/6 倍频程或对数 / Mel / Bark 刻度的专业频谱，支持柱形、LED、Lumi、轮廓与峰值保持。',
 w: 560, h: 240, category: 'FREQUENCY',
 },
+particleWave: {
+name:'粒子波场', code:'PARTICLE WAVE', glyph:'⠿', category:'FREQUENCY',
+about:'透视点阵随频段能量和节拍起伏。', w:520, h:300,
+},
 radialSpectrum: {
 name: '环形频谱',
 code: 'RADIAL SPECTRUM',
@@ -209,7 +214,7 @@ export const MODULE_ORDER = [
   'phase', 'rhythm', 'dynamics', 'spectrogram', 'stereometer',
   'waveform', 'pianoRoll', 'midiOC', 'flPlaylist', 'harmony', 'drumStep',
 'peakSlope', 'stereoField',
-'bandRings', 'peakSpectrum', 'proSpectrum', 'radialSpectrum', 'beatPulse', 'circularScope', 'chladni', 'basicInfo',
+'bandRings', 'peakSpectrum', 'proSpectrum', 'radialSpectrum', 'particleWave', 'beatPulse', 'circularScope', 'chladni', 'basicInfo',
 ];
 
 let _id = 0;
@@ -673,6 +678,8 @@ export const DEFAULT_SETTINGS = {
   accentAlpha: 1,
   glow: 45,
   bgMode: 'plasma',
+movieMuted:true, movieLoop:true, movieFit:false, movieMirror:false,
+milkStyle:'halo', milkQuality:'0.5', milkValues:{},
   bgColor: '#1a0b22',
   bgColorAlpha: 1,
   bgMotion: 'kenburns',

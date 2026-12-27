@@ -3,13 +3,26 @@
 // 由 app.js 的 NeonScopeApp 类方法拆出；通过 Object.assign(NeonScopeApp.prototype, pluginsMixin(ctx)) 安装。
 // 依赖的顶层常量/工具由 app.js 以 ctx 注入（见 app.js 末尾 __APP_CTX）。
 import { analyzeAudioBuffer } from '../analysis.js';
+import { migrateModule, canonicalId, checkCompatibility, capabilities } from '../plugin-compat.js';
+import { shaderModule } from '../spectral-fx.js';
+import { sceneTools, setStage } from '../studio-tools.js';
 export function pluginsMixin(ctx) {
   const { STAGE_W, STAGE_H, MODULE_DEFS, MODULE_ORDER, hexToRgb, mixHex, luminance, normalizeHexInput, clamp, isHexColor, withAlpha, roundRect, spacedText, fitCanvasText, rgba, lighten, darken, lerp, safeRead, safeStore, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_ADDON_MANAGER_BUNDLED, clampModulePosition, MAX_MODULE_W, MAX_MODULE_H, createZip, readZip, registerPluginDrawer, unregisterPluginDrawer, createMarketClient, collectMarketSources, collectAuthorSources, aggregateLocalMarket, t, $, STORAGE_KEY, LAYOUT_SLOTS_KEY, PLUGINS_KEY, PLUGIN_PREFIX, PLUGIN_SETTINGS_PREFIX, PLUGIN_DATA_PREFIX, PLUGIN_ASSET_PREFIX, PLUGIN_ALLOWED_PERMISSIONS, PLUGIN_ASSET_MAX_BYTES, PLUGIN_DATA_MAX_CHARS, MODULE_OPTIONS, formatCueTime, parseAnimationScript, boot } = ctx;
   return {
     _pluginRecords() {
         try {
           const parsed = JSON.parse(safeRead(PLUGINS_KEY) || '[]');
-          return Array.isArray(parsed) ? parsed.filter((p) => p && p.id) : [];
+          if (!Array.isArray(parsed)) return [];
+          const records = parsed.filter(p => p && p.id);
+          return records.filter(p => canonicalId(p.id) === p.id || !records.some(other => other.id === canonicalId(p.id))).map(p => {
+            const id = canonicalId(p.id);
+            if (id === p.id) return p;
+            for (const prefix of [PLUGIN_DATA_PREFIX, PLUGIN_SETTINGS_PREFIX]) {
+              const old = safeRead(prefix + p.id);
+              if (old && !safeRead(prefix + id)) safeStore(prefix + id, old);
+            }
+            return {...p,id,manifest:{...p.manifest,id}};
+          });
         } catch {
           return [];
         }
@@ -594,8 +607,8 @@ export function pluginsMixin(ctx) {
         }
       },
 
-    _addonManagerRepo(channel = this._currentChannel()) {
-        return channel === 'release'
+    _addonManagerRepo(channel = APP_CHANNEL_KIND) {
+        return (channel.id || channel) === 'stable'
           ? 'Tatsukini/Tatsukini_N-S_Addon_Manager-R'
           : 'Tatsukini/Tatsukini_N-S_Addon_Manager-C';
       },
@@ -603,8 +616,8 @@ export function pluginsMixin(ctx) {
     _pluginManagerAvailable() {
         if (this._forceManagerDownload) return false;
         if (APP_ADDON_MANAGER_BUNDLED) return true;
-        const ids = ['tatsukini-n-s-addon-manager', 'tatsukini-n-s-addon-manager-r', 'tatsukini-n-s-addon-manager-c'];
-        return this._pluginRecords().some((record) => ids.includes(String(record.id || '').toLowerCase()) && record.enabled !== false);
+        const ids = ['tatsukini-n-s-addon-manager-' + (APP_CHANNEL_KIND === 'stable' ? 'r' : 'c')];
+        return this._pluginRecords().some((record) => ids.includes(String(record.id || '').toLowerCase()) && record.enabled !== false && !record.lastError);
       },
 
     async _installAddonManager() {
@@ -652,7 +665,7 @@ export function pluginsMixin(ctx) {
     _renderPluginManager() {
         if (!this.dom.pluginList) return;
         if (!this._pluginManagerAvailable()) {
-          const channel = this._currentChannel();
+          const channel = APP_CHANNEL_KIND;
           const repo = this._addonManagerRepo(channel);
           this.dom.pluginList.innerHTML = `
             <div class="plugin-card plugin-card-addon">
@@ -740,6 +753,7 @@ export function pluginsMixin(ctx) {
 
     _validatePluginManifest(manifest, fallbackName) {
         if (!manifest || typeof manifest !== 'object') throw new Error('缺少 plugin.json');
+        checkCompatibility(manifest);
         const apiVersion = Number(manifest.apiVersion);
         if (![1, 2, 3].includes(apiVersion)) throw new Error('仅支持 apiVersion: 1 / 2 / 3');
         const name = manifest.name || fallbackName;
@@ -853,7 +867,7 @@ export function pluginsMixin(ctx) {
         return res.text();
       },
 
-    async _fetchGithubPlugin(raw) {
+    async _fetchGithubPlugin(raw, selected = '') {
         let text = String(raw || '').trim().replace(/^github:/i, '');
         const match = text.match(/github\.com\/([^/]+)\/([^/#?]+)/i);
         if (match) text = `${match[1]}/${match[2]}`;
@@ -862,7 +876,15 @@ export function pluginsMixin(ctx) {
         const [owner, repo] = text.split('/');
         if (!this._validPluginName(repo)) throw new Error(`仓库名必须以 ${PLUGIN_PREFIX} 开头`);
         let ref = '';
-        for (const branch of ['main', 'master']) {
+        if (selected) {
+          const tags = /^[vV]/.test(selected) ? [selected] : ['v'+selected, 'V'+selected, selected];
+          for (const tag of tags) {
+            const response = await fetch('https://api.github.com/repos/'+owner+'/'+repo+'/commits/'+encodeURIComponent('refs/tags/'+tag));
+            if (response.ok) { ref = (await response.json()).sha; break; }
+            if (response.status !== 404) throw Error('读取标签失败 HTTP '+response.status);
+          }
+          if (!/^[a-f0-9]{40}$/i.test(ref)) throw Error('无法锁定标签 '+selected);
+        } else for (const branch of ['main', 'master']) {
           ref = await this._fetchGithubRef(owner, repo, branch);
           if (ref) break;
         }
@@ -874,6 +896,8 @@ export function pluginsMixin(ctx) {
           try {
             manifest = this._validatePluginManifest(
               JSON.parse(await this._fetchGithubFile(owner, repo, candidate, 'plugin.json')), repo);
+            if (selected && String(manifest.version).replace(/^v/i,'') !== selected.replace(/^v/i,''))
+              throw Error('标签与 plugin.json 版本不一致');
             code = await this._fetchGithubFile(owner, repo, candidate, manifest.entry);
             lastError = null;
             break;
@@ -891,15 +915,15 @@ export function pluginsMixin(ctx) {
           code,
           source: `github:${owner}/${repo}`,
           version: manifest.version || '0.0.0',
-          pinned: Boolean(ref),
+          pinned: Boolean(ref), commit: ref, selectedTag: selected,
         };
       },
 
-    async _fetchPnpmPlugin(raw) {
+    async _fetchPnpmPlugin(raw, selected = '') {
         const pkg = String(raw || '').trim().replace(/^(pnpm|npm):/i, '');
         if (!pkg || pkg.startsWith('@')) throw new Error('暂只支持无 scope 的 PNPM 包名');
         if (!this._validPluginName(pkg)) throw new Error(`包名必须以 ${PLUGIN_PREFIX} 开头`);
-        const meta = await fetch(`https://registry.npmjs.org/${encodeURIComponent(pkg)}/latest`, { cache: 'no-store' }).then(async (res) => {
+        const meta = await fetch(`https://registry.npmjs.org/${encodeURIComponent(pkg)}/${encodeURIComponent(selected || 'latest')}`, { cache: 'no-store' }).then(async (res) => {
           if (!res.ok) throw new Error(`PNPM 包不存在或不可访问 HTTP ${res.status}`);
           return res.json();
         });
@@ -1106,6 +1130,7 @@ export function pluginsMixin(ctx) {
             if (status) status.textContent = `远程市场 · ${data.total || data.items.length} 个插件`;
             for (const item of data.items) {
               list.appendChild(this._marketCard({
+                kind: item.kind || item.type || 'plugin',
                 name: item.name || item.id,
                 version: item.latestVersion || '',
                 subtitle: `${item.author || '未知作者'} · ${(item.tags || []).join(' / ')}`,
@@ -1138,6 +1163,7 @@ export function pluginsMixin(ctx) {
                 version: entry.latestVersion || '',
                 subtitle: entry.source,
                 versions: entry.versions.map((v) => v.version),
+                refs: Object.fromEntries(entry.versions.map(v => [v.version,v.tag])),
                 sources: [{ type: entry.source.split(':')[0], source: entry.source }],
               }));
             }
@@ -1148,7 +1174,7 @@ export function pluginsMixin(ctx) {
         }
       },
 
-    _marketCard({ name, version, subtitle = '', versions = [], sources = [] }) {
+    _marketCard({ refs = {}, kind='plugin', name, version, subtitle = '', versions = [], sources = [] }) {
         const card = document.createElement('div');
         card.className = 'market-item';
         const source = sources[0]?.source || sources[0]?.repo || '';
@@ -1161,6 +1187,21 @@ export function pluginsMixin(ctx) {
           </div>
           ${options ? `<select class="select">${options}</select>` : ''}
           <button class="btn ghost" data-market-install ${source ? '' : 'disabled'}>安装</button>`;
+        if(kind==='scene'){
+          const button=card.querySelector('[data-market-install]');
+          button.textContent='安装场景';
+          button.onclick=async()=>{
+            const runtime=[...this._pluginRuntimes.values()].find(r=>r.installScene);
+            if(!runtime) return this._toast('请在主舞台启用场景市场插件','error');
+            button.disabled=true;
+            try{
+              await runtime.installScene(source.replace(/^github:/,''),version||'main');
+              this._renderPluginSettingsPanels();
+              button.textContent='已安装场景';
+            }catch(e){button.disabled=false;this._toast(e.message,'error')}
+          };
+          return card;
+        }
         const select = card.querySelector('select');
         const button = card.querySelector('[data-market-install]');
         button?.addEventListener('click', async () => {
@@ -1171,7 +1212,11 @@ export function pluginsMixin(ctx) {
           try {
             const kind = target.startsWith('pnpm:') ? 'pnpm' : 'github';
             const value = target.replace(/^(github|pnpm):/, '');
-            await this._installPluginSource(kind, value);
+            const selected = select?.value || version;
+            const exact = refs[selected] || selected;
+            const installed = await this._installPluginSource(kind, value, exact);
+            if (!installed) { button.textContent = '安装'; return; }
+            if (installed.lastError) throw Error(installed.lastError);
             await this._dedupePluginRecords({ silent: true });
             button.textContent = '已安装';
           } catch (err) {
@@ -1201,9 +1246,9 @@ export function pluginsMixin(ctx) {
         }
       },
 
-    async _installPluginSource(kind, raw) {
+    async _installPluginSource(kind, raw, selected = '') {
         this.dom.pluginStatus.textContent = '正在下载并校验插件…';
-        const data = kind === 'github' ? await this._fetchGithubPlugin(raw) : await this._fetchPnpmPlugin(raw);
+        const data = kind === 'github' ? await this._fetchGithubPlugin(raw, selected) : await this._fetchPnpmPlugin(raw, selected);
         if (!(await this._confirmPluginPermissions(data.manifest))) {
           this.dom.pluginStatus.textContent = '已取消安装';
           return null;
@@ -1215,7 +1260,7 @@ export function pluginsMixin(ctx) {
         const record = {
           id: String(data.manifest.id || data.manifest.name.toLowerCase()),
           name: data.manifest.name,
-          version: data.version,
+          version: data.version, commit: data.commit, selectedTag: data.selectedTag,
           source: data.source,
           entry: data.manifest.entry,
           manifest: data.manifest,
@@ -1229,7 +1274,7 @@ export function pluginsMixin(ctx) {
           const iconName = String(data.manifest.icon);
           const src = String(data.source || '');
           let iconUrl = '';
-          if (src.startsWith('github:')) iconUrl = `https://raw.githubusercontent.com/${src.slice(7)}/HEAD/${iconName}`;
+          if (src.startsWith('github:')) iconUrl = `https://raw.githubusercontent.com/${src.slice(7)}/${data.commit || 'HEAD'}/${iconName}`;
           else if (src.startsWith('pnpm:')) iconUrl = `https://unpkg.com/${src.slice(5)}/${iconName}`;
           if (iconUrl) record.iconData = await this._pluginIconDataFromUrl(iconUrl);
         }
@@ -1273,7 +1318,7 @@ export function pluginsMixin(ctx) {
           const entryFile = files.find((file) => normalized(file) === entryPath);
           if (!entryFile) throw new Error(`文件夹中缺少入口文件：${manifest.entry}`);
           const code = await entryFile.text();
-          const id = String(manifest.id || manifest.name.toLowerCase());
+          const id = canonicalId(String(manifest.id || manifest.name.toLowerCase()));
           const records = this._pluginRecords().filter((p) => p.id !== id);
           const record = {
             id,
@@ -1405,7 +1450,7 @@ export function pluginsMixin(ctx) {
             const next = {
               ...record,
               name: data.manifest.name,
-              version: data.version,
+              version: data.version, commit: data.commit, selectedTag: data.selectedTag,
               entry: data.manifest.entry,
               manifest: data.manifest,
               code: data.code,
@@ -1450,7 +1495,7 @@ export function pluginsMixin(ctx) {
           const next = {
             ...record,
             name: data.manifest.name,
-            version: data.version,
+            version: data.version, commit: data.commit, selectedTag: data.selectedTag,
             entry: data.manifest.entry,
             manifest: data.manifest,
             code: data.code,
@@ -1463,7 +1508,7 @@ export function pluginsMixin(ctx) {
             const iconName = String(data.manifest.icon);
             const src = String(data.source || record.source || '');
             let iconUrl = '';
-            if (src.startsWith('github:')) iconUrl = `https://raw.githubusercontent.com/${src.slice(7)}/HEAD/${iconName}`;
+            if (src.startsWith('github:')) iconUrl = `https://raw.githubusercontent.com/${src.slice(7)}/${data.commit || 'HEAD'}/${iconName}`;
             else if (src.startsWith('pnpm:')) iconUrl = `https://unpkg.com/${src.slice(5)}/${iconName}`;
             if (iconUrl) next.iconData = await this._pluginIconDataFromUrl(iconUrl);
           }
@@ -1630,6 +1675,12 @@ export function pluginsMixin(ctx) {
   },
 
   async _activatePlugin(record) {
+        try { checkCompatibility(record.manifest || record); }
+        catch (error) {
+          record.lastError = error.message;
+          this._toast(record.name+' · '+error.message, 'error');
+          return false;
+        }
         const previous = this._pluginRuntimes.get(record.id);
         try {
           if (previous?.deactivate) { try { await previous.deactivate(); } catch { /* ignore */ } }
@@ -1656,6 +1707,7 @@ export function pluginsMixin(ctx) {
   const context = {
             apiVersion: 3,
             app: 'NEON//SCOPE',
+            capabilities: [...capabilities],
             version: { app: APP_VERSION_TAG, channel: APP_CHANNEL_KIND, api: 3 },
             plugin: { id: pluginId, name: record.name, version: record.version },
             // 宿主声明的命名钩子：插件只能在这里挂载，不直接改宿主代码
@@ -1666,6 +1718,15 @@ export function pluginsMixin(ctx) {
               list: () => this._hookNames(),
             },
             registerModule: (spec) => pending.push(spec),
+            registerShader: spec => pending.push(shaderModule(spec)),
+            scenes: {
+              ...sceneTools(this,record),
+              registerInstaller: fn=>{
+                if(typeof fn!=='function') throw Error('需要场景安装函数');
+                runtime.installScene=fn;
+              },
+            },
+            setStageOutput: options => setStage(this,pluginId,options),
             /** 在设置 → 插件 页里注入一块面板（给插件管理器这类插件用）。 */
             registerSettingsPanel: (spec) => {
               if (!spec || typeof spec.mount !== 'function') return;
@@ -2091,7 +2152,7 @@ export function pluginsMixin(ctx) {
       },
 
     _orderedPluginRecords(records) {
-        const list = (records || []).filter((record) => record && record.enabled !== false);
+        const list = (records || []).filter((record) => record && record.enabled !== false && !record.lastError);
         const byId = new Map(list.map((record) => [record.id, record]));
         const manifestOf = (record) => record.manifest || {};
         const result = [];
@@ -2184,7 +2245,7 @@ export function pluginsMixin(ctx) {
           if (!Array.isArray(raw.modules)) return;
           const existing = new Set((this.state.modules || []).map((m) => m.id));
           const missing = [];
-          for (const mod of raw.modules) {
+          for (const mod of raw.modules.map(migrateModule)) {
             if (!mod || !pluginTypes.has(mod.type) || existing.has(mod.id)) continue;
             existing.add(mod.id);
             missing.push(mod);
@@ -2200,6 +2261,7 @@ export function pluginsMixin(ctx) {
 
   _removePluginModules(record) {
     const runtime = this._pluginRuntimes.get(record.id);
+    if (this._stageOwner === record.id) setStage(this,record.id,{});
     this._pluginTimelineRemoveGenerated(record.id);
     const types = runtime?.types?.length ? runtime.types : (record._modules || []);
         for (const type of types) {

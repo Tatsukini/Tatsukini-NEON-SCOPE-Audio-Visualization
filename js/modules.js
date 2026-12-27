@@ -3793,6 +3793,7 @@ const DRAWERS = {
   bandRings: drawBandRings,
   peakSpectrum: drawPeakSpectrum,
   proSpectrum: drawProSpectrum,
+  particleWave,
   radialSpectrum: drawRadialSpectrum,
   beatPulse: drawBeatPulse,
   circularScope: drawCircularScope,
@@ -3800,6 +3801,7 @@ const DRAWERS = {
   basicInfo: drawBasicInfo,
 };
 
+import { particleWave } from './spectral-fx.js';
 export function registerPluginDrawer(id, drawer) {
   if (typeof id === 'string' && id && typeof drawer === 'function') DRAWERS[id] = drawer;
 }

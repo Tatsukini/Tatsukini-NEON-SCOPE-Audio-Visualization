@@ -1,4 +1,8 @@
-NEON//SCOPE  V0.1.4_Alpha_Canary_1222_04  (Windows x64)
+## V0.1.4_Alpha_Canary_1228_01
+
+加入粒子波场、视频及摄像头、MilkDrop 数值预设、GLSL、独立绿幕和场景 API。插件安装按频道、构建及能力校验。详见 docs/CANARY_1227.md。
+
+NEON//SCOPE  V0.1.4_Alpha_Canary_1228_01  (Windows x64)
 
 启动：
   双击 NEON-SCOPE.exe

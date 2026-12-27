@@ -107,6 +107,10 @@ internal sealed class SettingsForm : Form
             _webView.NavigationCompleted += (_, args) =>
             {
                 if (!args.IsSuccess) return;
+#if STUDIO_SMOKE
+                if (File.Exists(Path.Combine(AppContext.BaseDirectory,"portable.flag")))
+                    _ = core.ExecuteScriptAsync("document.querySelector('[data-settings-tab=background]').click();document.querySelector('#bgMode [data-mode=video]').click()");
+#endif
                 if (_splash != null)
                 {
                     Controls.Remove(_splash);

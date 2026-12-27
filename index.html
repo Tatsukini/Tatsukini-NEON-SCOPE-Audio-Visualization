@@ -883,6 +883,30 @@
               <button class="active" data-mode="plasma">动态等离子</button>
               <button data-mode="image">图片</button>
               <button data-mode="color">纯色</button>
+              <button data-mode="video">视频</button>
+              <button data-mode="milk">MilkDrop</button>
+            </div>
+            <div id="motionSource" hidden>
+              <div id="videoControls">
+                <button class="mini-action" id="pickMovie">本地视频</button>
+                <button class="mini-action" id="cameraStart">摄像头</button>
+                <button class="mini-action" id="sourceStop">停止</button>
+                <input type="file" accept="video/*" id="movieFile" hidden>
+                <div style="display:flex;gap:12px;flex-wrap:wrap;margin:10px 0">
+                  <label><input type="checkbox" id="movieLoop"> 循环</label>
+                  <label><input type="checkbox" id="movieMuted"> 静音</label>
+                  <label><input type="checkbox" id="movieMirror"> 镜像</label>
+                  <label><input type="checkbox" id="movieFit"> 完整显示</label>
+                </div>
+                <small>仅本次会话 · 导出只使用主音轨</small>
+              </div>
+              <div id="milkControls">
+                <select id="milkStyle" aria-label="MilkDrop 预设"><option value="halo">极光环</option><option value="current">洋流</option><option value="custom">导入参数</option></select>
+                <select id="milkQuality" aria-label="渲染比例"><option value="0.5">50%</option><option value="1">100%</option><option value="0.25">25%</option></select>
+                <button class="mini-action" id="loadMilk">导入 .milk 数值</button>
+                <input type="file" id="milkFile" accept=".milk" hidden>
+              </div>
+              <small id="motionStatus" role="status"></small>
             </div>
             <div class="bg-preview" id="bgPreview">
               <canvas id="bgPreviewCanvas"></canvas>
@@ -1729,6 +1753,7 @@
     import { APP_VERSION_TAG } from './js/core.js';
     installCrashHandler({ build: APP_VERSION_TAG });
   </script>
+  <script src="js/butterchurn.min.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

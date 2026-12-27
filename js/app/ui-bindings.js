@@ -2,6 +2,7 @@
 // js/app/ui-bindings.js — _bindUI：所有 DOM 控件的事件绑定（启动时执行一次）
 // 由 app.js 的 NeonScopeApp 类方法拆出；通过 Object.assign(NeonScopeApp.prototype, uiBindingsMixin(ctx)) 安装。
 // 依赖的顶层常量/工具由 app.js 以 ctx 注入（见 app.js 末尾 __APP_CTX）。
+import { bindMotion } from '../motion.js';
 export function uiBindingsMixin(ctx) {
   const { STAGE_W, STAGE_H, MODULE_DEFS, normalizeHexInput, clamp, debounce, clampModulePosition, moduleVisibleEnough, MAX_MODULE_W, MAX_MODULE_H, t, $, $$, EXPORT_SAMPLE_RATES, MODULE_OPTIONS } = ctx;
   return {
@@ -134,10 +135,16 @@ export function uiBindingsMixin(ctx) {
     
     
         // Background.
+        bindMotion(this);
         d.bgMode.addEventListener('click', (e) => {
           const btn = e.target.closest('button[data-mode]');
           if (!btn) return;
           const mode = btn.dataset.mode;
+          if(this._standaloneSettings && ['video','milk'].includes(mode)){
+            this.studioBridge.postMessage('background');
+            this._closeModal('settings');
+            return;
+          }
           if (mode === 'image' && !this.bgImage) {
           this._pickBackgroundImage();
             return;

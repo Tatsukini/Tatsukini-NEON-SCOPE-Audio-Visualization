@@ -15,6 +15,9 @@ internal static class AppPaths
 
     private static string ResolveRoot()
     {
+        // Optional isolated profile for local testing, independent of the installed app.
+        if (File.Exists(Path.Combine(AppContext.BaseDirectory, "portable.flag")))
+            return Path.Combine(AppContext.BaseDirectory, "NEONScopeData");
         var candidates = new[]
         {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NEONScope"),

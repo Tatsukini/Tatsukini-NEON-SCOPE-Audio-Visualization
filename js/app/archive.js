@@ -1,3 +1,4 @@
+import { migrateModule } from '../plugin-compat.js';
 // Copyright (C) 2026 Tatsukini
 // js/app/archive.js — 工程存档（.NEON）读写 / 布局槽 / 文件选择与读取
 // 由 app.js 的 NeonScopeApp 类方法拆出；通过 Object.assign(NeonScopeApp.prototype, archiveMixin(ctx)) 安装。
@@ -274,7 +275,7 @@ export function archiveMixin(ctx) {
 
     _applyLayout(layout) {
         if (!layout || !Array.isArray(layout.modules)) throw new Error('不是有效的 .NEONMDUL 排版');
-        const modules = layout.modules
+        const modules = layout.modules.map(migrateModule)
           .filter((mod) => mod && MODULE_DEFS[mod.type])
           .map((mod) => this._sanitizeModules([mod])[0])
           .filter(Boolean);

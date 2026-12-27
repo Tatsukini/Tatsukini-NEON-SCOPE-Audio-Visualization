@@ -691,3 +691,12 @@ Mixin 能改任意宿主实现，代价是宿主内部结构被永久冻结成 A
   - 本文件与插件管理器仓库 `Tatsukini_N-S_Addon_Manager-C/docs/PLUGIN_SPEC.md` 保持同一份内容。
 - **2026-12-22**：API 3 扩展（离线音频分析 / 时间轴写入），另见 `docs/PLUGIN_API_EXTENSIONS.md`。
 - **2026-12-02**：API v3 加载器 / 钩子分层（原 §8.1–8.5）。
+
+## Canary 1227_01 · API 3 扩展
+
+使用前检查对应方法存在。参考 plugins 下的三个独立样例。
+
+- context.setStageOutput({open, green, top}) 打开独立舞台、切换绿幕、切换桌面置顶。传 {} 恢复。顶层控制不跨会话保存。
+- context.registerShader({id,name,fragment,uniforms}) 复用模块注册和选项面板。fragment 为 GLSL ES 3.00 的 main 函数，写 fragColor，不写版本行。宿主声明 uTime（秒）、uBass、uSpectrum[64]、uResolution（vec2 像素）。自定义 uniforms 为以 u 加大写字母开头的名称到 {type:'float',label,min,max,step,default} 的映射，最多 16 个。只安装可信插件。
+- context.scenes.capture(name)、inspect(data)、apply(data)、github(ownerRepo,ref)、registerInstaller(fn)。github 需要 network 权限，读取根目录 scene.json。市场条目 kind 为 scene，sources 首项为 {source:'github:owner/repo'}，latestVersion 指向 Git 引用。安装回调接收 repo 和 ref。只有主动应用才替换舞台。
+- 场景格式为 {format:'neon-scene/1',name,modules,theme,cues}。theme 包含 themeBg、themeWindow、themeText 和 themeChart。仅支持现有模块与无关键帧的 flash、text、subtitle、tint、fade、effect、color、modfx 简单动作。场景不装载代码。文件上限 512 KB，插件收藏受 128 KB 存储限制。

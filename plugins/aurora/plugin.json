@@ -1,0 +1,22 @@
+{
+  "id": "tatsukini-neon-aurora",
+  "name": "Tatsukini-Neon-Aurora",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "entry": "index.js",
+  "description": "可调 GLSL 频谱极光",
+  "permissions": [
+    "modules"
+  ],
+  "repository": "https://github.com/Tatsukini/Tatsukini-Neon-Aurora",
+  "compatibility": {
+    "channels": [
+      "canary"
+    ],
+    "minVersion": "0.1.4",
+    "minBuild": "1228_01",
+    "requires": [
+      "shader.register"
+    ]
+  }
+}

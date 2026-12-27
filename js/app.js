@@ -339,6 +339,10 @@ const MODULE_OPTIONS = {
     { key: 'proPeak', label: '峰值帽', type: 'toggle', default: true },
     { key: 'proGrid', label: '频率刻度线', type: 'toggle', default: true },
   ],
+  particleWave: [
+    {key:'density',label:'粒子列数',type:'range',min:16,max:96,step:4,default:52},
+    {key:'heightPct',label:'波峰高度',type:'range',min:5,max:100,step:5,default:46,unit:'%'},
+  ],
   radialSpectrum: [
     { key: 'radialBands', label: '频段数量', type: 'select', default: '64', options: [['32', '32'], ['48', '48'], ['64', '64'], ['96', '96'], ['128', '128']] },
     { key: 'radialStyle', label: '显示形态', type: 'select', default: 'bars', options: [['bars', '径向柱'], ['lumi', 'Lumi 发光'], ['ring', '环形波形']] },

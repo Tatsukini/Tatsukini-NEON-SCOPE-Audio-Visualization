@@ -1,7 +1,16 @@
-﻿# 更新日志 / Changelog
+## V0.1.4_Alpha_Canary_1228_01
+
+加入粒子波场、视频及摄像头、MilkDrop 数值预设、GLSL、独立绿幕和场景 API。插件安装按频道、构建及能力校验。详见 docs/CANARY_1227.md。
+
+# 更新日志 / Changelog
 
 本文件自 `V0.1.3_1110_alpha_canary` 起维护。
 
+
+## V0.1.4_Alpha_Canary_1227_01 — 本地体验版
+
+- 增加视频、摄像头和 MilkDrop 背景、粒子波场及插件 API 3 扩展。提供独立绿幕、场景市场和 GLSL 示例插件。
+- 使用说明、验证范围和限制见 [体验版记录](docs/CANARY_1227.md)。
 
 ## V0.1.4_Alpha_Canary_1222_04 — 2026-12-22（累积记录：1202_38 → 1222_04）
 

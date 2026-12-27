@@ -9,8 +9,8 @@
     <RootNamespace>NeonScope</RootNamespace>
     <AssemblyName>NEON-SCOPE</AssemblyName>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>0.1.4.1222</Version>
-    <FileVersion>0.1.4.1222</FileVersion>
+    <Version>0.1.4.36301</Version>
+    <FileVersion>0.1.4.36301</FileVersion>
     <Product>NEON//SCOPE</Product>
     <AssemblyTitle>NEON//SCOPE Audio Visualizer</AssemblyTitle>
     <Description>Realtime audio and MIDI visualizer with video export.</Description>
@@ -33,6 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\BUTTERCHURN-LICENSE.txt" LogicalName="web/BUTTERCHURN-LICENSE.txt" />
     <EmbeddedResource Include="..\index.html" LogicalName="web/index.html" />
     <EmbeddedResource Include="..\styles.css" LogicalName="web/styles.css" />
     <EmbeddedResource Include="..\favicon.svg" LogicalName="web/favicon.svg" />
@@ -53,4 +54,12 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <PropertyGroup Condition="'$(StudioSmoke)' == 'true'">
+    <DefineConstants>$(DefineConstants);STUDIO_SMOKE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(StudioSmoke)' == 'true'">
+    <EmbeddedResource Include="..\plugins\**\index.js;..\plugins\**\plugin.json">
+      <LogicalName>test/%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
 </Project>

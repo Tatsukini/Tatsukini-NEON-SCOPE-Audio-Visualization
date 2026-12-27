@@ -1,0 +1,23 @@
+{
+  "id": "tatsukini-neon-scene-market",
+  "name": "Tatsukini-Neon-Scene-Market",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "entry": "index.js",
+  "description": "场景市场 · 本地文件与 GitHub 仓库",
+  "permissions": [
+    "network",
+    "storage"
+  ],
+  "repository": "https://github.com/Tatsukini/Tatsukini-Neon-Scene-Market",
+  "compatibility": {
+    "channels": [
+      "canary"
+    ],
+    "minVersion": "0.1.4",
+    "minBuild": "1228_01",
+    "requires": [
+      "scene.apply"
+    ]
+  }
+}

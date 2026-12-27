@@ -93,13 +93,13 @@ export async function aggregateLocalMarket(sources, { onError } = {}) {
           const version = String(release.tag_name || '').replace(/^v/i, '');
           if (!version || seen.has(version)) continue;
           seen.add(version);
-          entry.versions.push({ version, source: item.source, publishedAt: release.published_at || '' });
+          entry.versions.push({ version, tag: release.tag_name, source: item.source, publishedAt: release.published_at || '' });
         }
         for (const tag of tags || []) {
           const version = String(tag.name || '').replace(/^v/i, '');
           if (!version || seen.has(version)) continue;
           seen.add(version);
-          entry.versions.push({ version, source: item.source });
+          entry.versions.push({ version, tag: tag.name, source: item.source });
         }
       } else if (item.source.startsWith('pnpm:')) {
         const pkg = item.source.slice('pnpm:'.length);

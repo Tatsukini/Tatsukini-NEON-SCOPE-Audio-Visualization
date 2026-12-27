@@ -682,7 +682,7 @@ export class Visualizer {
     if (this.exportMode) return false;
     if (this._needsRedraw) return false;
     if (this.drag) return false;
-    if (this.engine?.playing) return false;
+    if (this.engine?.playing || this.motion?.active()) return false;
     const s = this.state.settings;
     if (s.bgMotion && s.bgMotion !== 'static') return false;
     if (this.state.animationCues?.length) return false;
@@ -729,7 +729,7 @@ export class Visualizer {
   }
 
   _draw(frame, dt) {
-    const ctx = this.ctx;
+    let ctx = this.ctx;
     const w = STAGE_W, h = STAGE_H;
     const s = this.state.settings;
     // 插件钩子：渲染整帧前 / 后（插件只能在这里介入，不改宿主代码）
@@ -759,11 +759,20 @@ export class Visualizer {
     if (bgFrozen && this._bgFrozenAt === undefined) this._bgFrozenAt = this.animClock;
     if (!bgFrozen) this._bgFrozenAt = undefined;
     const bgTime = bgFrozen && this._bgFrozenAt !== undefined ? this._bgFrozenAt : this.animClock;
-    this.background.render(ctx, w, h, frame, bgTime, {
+    if (!this.motion?.draw(ctx,w,h,frame,dt)) this.background.render(ctx, w, h, frame, bgTime, {
       amount: s.bgEnergy, dim: s.bgDim,
     });
 
     this._drawAtmosphere(ctx, w, h, frame, s);
+    // Draw modules once. Only the independent window receives the key colour.
+    if (this.greenOutput && !this.exportMode) {
+      const layer = this.stageLayer ||= document.createElement('canvas');
+      if (layer.width !== this.canvas.width) layer.width = this.canvas.width;
+      if (layer.height !== this.canvas.height) layer.height = this.canvas.height;
+      ctx = layer.getContext('2d');
+      ctx.setTransform(layer.width/w,0,0,layer.height/h,0,0);
+      ctx.clearRect(0,0,w,h);
+    }
     const sorted = this.state.modules.filter((m) => !m.hidden);
     const renderArchitecture = s.renderArchitecture || 'adaptive';
     const computeArchitecture = s.computeArchitecture || 'deferred';
@@ -805,6 +814,7 @@ export class Visualizer {
     if (s.chromaShake) this._drawPersistentChromaShake(ctx, w, h, frame, s);
     this._drawMotionOverlay(ctx, w, h, frame, s);
 
+    if (ctx !== this.ctx) this.ctx.drawImage(this.stageLayer,0,0,w,h);
     if (this.exportMode && s.watermark) this._drawWatermark(ctx, w, h, frame);
     this.hookEmit?.('renderer:frame:after', { ctx, w, h, frame, settings: s });
   }

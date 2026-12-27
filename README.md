@@ -2,9 +2,9 @@
 
 **前沿测试频道 · 功能最先落地 · 不保证稳定**
 
-[![Canary build](https://img.shields.io/badge/canary-V0.1.4__Alpha__Canary__1222__04-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.1.4_Alpha_Canary_1202_18)
+[![Canary build](https://img.shields.io/badge/canary-V0.1.4__Alpha__Canary__1228__01-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.1.4_Alpha_Canary_1228_01)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-1f6feb)](LICENSE)
-[![Stable channel](https://img.shields.io/badge/stable-V0.1.4__Alpha__Canary__1117__5-6e7681)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization)
+[![Stable channel](https://img.shields.io/badge/stable-V0.1.4__Stable__1228__01-6e7681)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization)
 
 > [!WARNING]
 > **这是 Canary 测试频道，不是稳定版。**
@@ -30,7 +30,7 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 
 ## 界面测试图
 
-以下截图取自当前构建 `V0.1.4_Alpha_Canary_1222_04`，1920×1080，示例工程 `WHEN RAIN`。
+以下截图取自历史构建 `V0.1.4_Alpha_Canary_1222_04`，1920×1080，示例工程 `WHEN RAIN`。
 
 | 工作台 · 编辑与吸附 | 专注预览 · 无侧栏 |
 | --- | --- |
@@ -50,7 +50,7 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 
 | 项目 | 值 |
 | --- | --- |
-| 构建号 | `V0.1.4_Alpha_Canary_1222_04` |
+| 构建号 | `V0.1.4_Alpha_Canary_1228_01` |
 | 通道 | Canary / Alpha |
 | 基于 | `V0.1.4_Alpha_Canary_1202_37`（上一份逐版写入 CHANGELOG 的构建；1202_38–1222_04 为累积记录） |
 | 构建日期 | 2026-12-22 |
