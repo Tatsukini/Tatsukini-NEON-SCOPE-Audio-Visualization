@@ -38,7 +38,7 @@ const APP_CHANNELS = {
     id: 'canary',
     label: 'Canary',
     badge: 'CANARY',
-    repo: APP_RELEASE_REPO,
+    repo: APP_RELEASE_REPO + '-Canary',
     summary: '最新功能先行，可能包含未完成的改动，稳定性最低。',
   },
   stable: {
@@ -820,7 +820,7 @@ class NeonScopeApp {
       s.autoSaveInterval = clamp(Number(s.autoSaveInterval) || 360, 10, 86400);
       s.restoreAutosave = s.restoreAutosave === true;
       s.autoUpdate = s.autoUpdate === true;
-      s.updateChannel = s.updateChannel === 'stable' ? 'stable' : 'canary';
+      s.updateChannel = s.updateChannelExplicit && s.updateChannel === 'canary' ? 'canary' : 'stable';
       s.sfx = s.sfx !== false;
       s.sfxVolume = clamp(Number.isFinite(Number(s.sfxVolume)) ? Number(s.sfxVolume) : 55, 0, 100);
       this.state.settings = s;
@@ -1071,7 +1071,7 @@ class NeonScopeApp {
       s.autoSaveInterval = clamp(Number(s.autoSaveInterval) || 360, 10, 86400);
       s.restoreAutosave = s.restoreAutosave === true;
       s.autoUpdate = s.autoUpdate === true;
-      s.updateChannel = s.updateChannel === 'stable' ? 'stable' : 'canary';
+      s.updateChannel = s.updateChannelExplicit && s.updateChannel === 'canary' ? 'canary' : 'stable';
       s.sfx = s.sfx !== false;
       s.sfxVolume = clamp(Number.isFinite(Number(s.sfxVolume)) ? Number(s.sfxVolume) : 55, 0, 100);
       this.state.settings = s;
@@ -2321,7 +2321,7 @@ class NeonScopeApp {
     this._syncUpdateUI();
     this.dom.aboutDeveloperBtn?.addEventListener('click', () => this._openModal('developer'));
     this.dom.aboutRepositoryBtn?.addEventListener('click', () => {
-      this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary');
+      this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization');
     });
     this.dom.aboutAfdianBtn?.addEventListener('click', () => {
       this._openExternal('https://afdian.com/a/tatsukini2333');
@@ -2361,7 +2361,7 @@ class NeonScopeApp {
         name: 'NEON//SCOPE（本程序）',
         copyright: 'Copyright © 2026 Tatsukini.',
         license: '以 GNU Affero General Public License v3.0 或更高版本发布（AGPL-3.0-or-later）。通过网络提供修改后的版本时，须向使用者提供对应源代码。',
-        source: 'https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary',
+        source: 'https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization',
         doc: 'https://www.gnu.org/licenses/agpl-3.0.html',
       },
       {
@@ -2429,7 +2429,7 @@ class NeonScopeApp {
   }
 
   _currentChannel() {
-    return APP_CHANNELS[this.state.settings.updateChannel] || APP_CHANNELS.canary;
+    return APP_CHANNELS[this.state.settings.updateChannel] || APP_CHANNELS.stable;
   }
 
   _channelRisks(target) {
@@ -2468,7 +2468,7 @@ class NeonScopeApp {
   }
 
   async _channelLatestRelease(channelId) {
-    const channel = APP_CHANNELS[channelId] || APP_CHANNELS.canary;
+    const channel = APP_CHANNELS[channelId] || APP_CHANNELS.stable;
     const release = await this._githubJson(`https://api.github.com/repos/${channel.repo}/releases/latest`);
     if (typeof release.tag_name !== 'string') throw new Error('目标通道还没有发布版本');
     return release;
@@ -2517,6 +2517,7 @@ class NeonScopeApp {
     };
     status(`正在准备切换到${next.label}…`);
     const backupPath = await this._backupProjectForChannelSwitch(from.id, next.id);
+    this.state.settings.updateChannelExplicit = true;
     this.state.settings.updateChannel = next.id;
     this._persist();
     this._syncUpdateUI();

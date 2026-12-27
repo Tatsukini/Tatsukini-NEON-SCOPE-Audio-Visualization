@@ -1,10 +1,11 @@
 // Copyright (C) 2026 Tatsukini
+export const HOST_PLUGIN_API = 1;
 export const APP_VERSION = '0.1.4';
-export const APP_CHANNEL = 'Alpha_Canary';
-export const APP_BUILD = '1117_5';
-export const APP_CHANNEL_KIND = 'canary';
+export const APP_CHANNEL = 'Stable';
+export const APP_BUILD = '1228_01';
+export const APP_CHANNEL_KIND = 'stable';
 export const APP_VERSION_TAG = `V${APP_VERSION}_${APP_CHANNEL}_${APP_BUILD}`;
-export const APP_RELEASE_REPO = 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary';
+export const APP_RELEASE_REPO = 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization';
 
 export const STAGE_W = 1920;
 export const STAGE_H = 1080;
@@ -592,7 +593,8 @@ export const DEFAULT_SETTINGS = {
   autoSaveInterval: 360,
   restoreAutosave: false,
   autoUpdate: false,
-  updateChannel: 'canary',
+  updateChannel: 'stable',
+  updateChannelExplicit: false,
   volume: 78,
   loop: false,
   preset: 'studio',

@@ -1,3 +1,7 @@
+## V0.1.4_Stable_1228_01
+
+修正 Stable 更新源与频道身份。旧配置首次进入本版时默认选择 Stable，用户可在设置中重新选择 Canary。插件 API 1，使用内置管理器与 Addon-API R。
+
 # 更新日志 / Changelog
 
 本文件自 `V0.1.3_1110_alpha_canary` 起维护。

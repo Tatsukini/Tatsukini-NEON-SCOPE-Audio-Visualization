@@ -2,7 +2,7 @@
 
 **稳定版频道 · Stable channel**
 
-[![Stable](https://img.shields.io/badge/stable-V0.1.4__Alpha__Canary__1117__5-ff4f8b)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/releases/tag/V0.1.4_Alpha_Canary_1117_5)
+[![Stable](https://img.shields.io/badge/stable-V0.1.4__Stable__1228__01-ff4f8b)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/releases/tag/V0.1.4_Stable_1228_01)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-1f6feb)](LICENSE)
 [![Canary](https://img.shields.io/badge/canary-experimental-6e7681)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary)
 

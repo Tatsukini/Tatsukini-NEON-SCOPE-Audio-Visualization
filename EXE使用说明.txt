@@ -1,4 +1,8 @@
-NEON//SCOPE  V0.1.4_Alpha_Canary_1117_5  (Windows x64)
+## V0.1.4_Stable_1228_01
+
+修正 Stable 更新源与频道身份。旧配置首次进入本版时默认选择 Stable，用户可在设置中重新选择 Canary。插件 API 1，使用内置管理器与 Addon-API R。
+
+NEON//SCOPE  V0.1.4_Stable_1228_01  (Windows x64)
 
 启动：
   双击 NEON-SCOPE.exe
@@ -72,7 +76,7 @@ NEON//SCOPE  V0.1.4_Alpha_Canary_1117_5  (Windows x64)
   - CATBOT PAPER 会随背景色调和纸张底色，强调色跟随主题色
   - 设置使用独立桌面窗口；设置窗口也会跟随界面缩放（70%–150%）
   - 软件更新：设置 → 关于显示当前版本 / 构建 / 运行方式，并提供「检查更新」
-    与「自动更新」。检查读取 GitHub Releases 的 Canary 最新版本；手动检查确认
+    与「自动更新」。检查读取 GitHub Releases 的所选频道最新版本；手动检查确认
     后下载官方 EXE，下载完成可立即重启安装；开启自动更新后启动时静默检查并
     后台下载。安装由独立脚本在应用退出后替换 EXE 并重启；浏览器预览环境只会
     打开发布页。另有 Canary / 正式版频道切换，切换前会列出风险（致命项红色、警告项黄色），
