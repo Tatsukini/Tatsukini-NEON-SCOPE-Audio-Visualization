@@ -334,6 +334,8 @@ const MODULE_OPTIONS = {
     { key: 'proOctave', label: 'ANSI 倍频程', type: 'select', default: 'off', options: [['off', '关闭 · N 频段'], ['third', '1/3 倍频程'], ['sixth', '1/6 倍频程']] },
     { key: 'proScale', label: '频率刻度', type: 'select', default: 'log', options: [['log', 'Log 对数'], ['mel', 'Mel'], ['bark', 'Bark']] },
     { key: 'proStyle', label: '显示形态', type: 'select', default: 'bars', options: [['bars', '柱形 BARS'], ['led', 'LED 段'], ['lumi', 'Lumi 发光'], ['outline', '轮廓 OUTLINE']] },
+    { key: 'proMirror', label: '左右镜像', type: 'select', default: 'off', options: [['off','关闭'],['bass','低频居中'],['treble','高频居中']] },
+    { key: 'proReflection', label: '倒影高度', type: 'range', min: 0, max: 45, step: 5, default: 0, unit: '%' },
     { key: 'proTilt', label: '高频倾斜', type: 'range', min: 0, max: 100, step: 5, default: 35, unit: '%' },
     { key: 'proSmooth', label: '响应平滑', type: 'range', min: 0, max: 100, step: 5, default: 45, unit: '%' },
     { key: 'proPeak', label: '峰值帽', type: 'toggle', default: true },

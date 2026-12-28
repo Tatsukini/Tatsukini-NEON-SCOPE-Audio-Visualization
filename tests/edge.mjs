@@ -125,7 +125,16 @@ const reload = await evaluate(`
   const app = window.neonScope;
   app._savePluginRecords([]);
   let threw = null;
+  // Distribution builds offer to install the manager when the list is empty.
+  const timer = setInterval(() => {
+    const modal = app.dom.confirmModal;
+    if (modal?.querySelector('#confirmTitle')?.textContent === '插件权限' &&
+        app.dom.confirmMessage.textContent.includes('Manager')) {
+      modal.querySelector('[data-confirm-cancel]')?.click();
+    }
+  }, 150);
   try { await app._loadEnabledPlugins(); } catch (e) { threw = String(e.message || e); }
+  finally { clearInterval(timer); }
   return { threw };
 `);
 check('空插件列表可正常加载', reload.threw === null, reload.threw || 'ok');

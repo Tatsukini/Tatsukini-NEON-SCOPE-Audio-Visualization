@@ -2623,7 +2623,12 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
   const accent = body.accent;
   const p = 10;
   const x = body.x + p, y = body.y + p + 1;
-  const w = body.w - p * 2, h = body.h - p * 2 - 16;
+  const width = body.w - p * 2, height = body.h - p * 2 - 16;
+  if (width <= 0 || height <= 0) return;
+  const mirror = modOpt(mod, 'proMirror', 'off');
+  const mirrored = mirror === 'bass' || mirror === 'treble';
+  const reflection = height * modNum(mod, 'proReflection', 0, 0, 45) / 100;
+  const w = mirrored ? width / 2 : width, h = height - reflection;
   const styleOpt = modOpt(mod, 'proStyle', 'bars');
   const style = ['bars', 'led', 'lumi', 'outline'].includes(styleOpt) ? styleOpt : 'bars';
   const octave = modOpt(mod, 'proOctave', 'off');
@@ -2662,27 +2667,6 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
   const showGrid = modOpt(mod, 'proGrid', true);
   const bwFor = (t) => Math.max(1.2, (t.t1 - t.t0) * w);
 
-  if (showGrid) {
-    const ticks = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
-    mono(ctx, 5.5, '400');
-    ctx.textBaseline = 'top';
-    for (const hz of ticks) {
-      const tx = sc.to(hz);
-      if (tx < -0.01 || tx > 1.01) continue;
-      const gx = Math.round(x + tx * w) + 0.5;
-      ctx.strokeStyle = hz === 1000 ? 'rgba(255,255,255,.15)' : 'rgba(255,255,255,.055)';
-      ctx.lineWidth = 0.7;
-      ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, floorY); ctx.stroke();
-      if (hz === 50 || hz === 200 || hz === 1000 || hz === 5000 || hz === 20000) {
-        ctx.fillStyle = 'rgba(255,255,255,.27)';
-        ctx.textAlign = hz === 20 ? 'left' : (hz === 20000 ? 'right' : 'center');
-        ctx.fillText(hz >= 1000 ? `${hz / 1000}k` : String(hz), gx, floorY + 4);
-      }
-    }
-    ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 0.7;
-    ctx.beginPath(); ctx.moveTo(x, floorY + 0.5); ctx.lineTo(x + w, floorY + 0.5); ctx.stroke();
-  }
-
   for (let i = 0; i < n; i++) {
     const t = bands[i];
     let v = proRangeValue(frame, t.f0, t.f1) * 1.16 * sens;
@@ -2692,69 +2676,107 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
     else st.peaks[i] = Math.max(0, st.peaks[i] - 0.0024);
   }
 
-  if (style === 'led') {
-    const rows = Math.max(8, Math.floor(h / 7));
-    const rowH = h / rows;
-    for (let i = 0; i < n; i++) {
-      const t = bands[i];
-      const bw = Math.max(1.4, bwFor(t) * 0.78);
-      const bx = x + t.t0 * w + (bwFor(t) - bw) / 2;
-      const lit = Math.round(clamp(st.values[i], 0, 1) * rows);
-      for (let r = 0; r < lit; r++) {
-        const frac = (r + 1) / rows;
-        ctx.fillStyle = mixHex(accent, '#ffffff', 0.12 + frac * 0.22);
-        ctx.globalAlpha = 0.38 + frac * 0.62;
-        ctx.fillRect(bx, floorY - (r + 1) * rowH + rowH * 0.18, bw, Math.max(1.2, rowH * 0.62));
-      }
-      ctx.globalAlpha = 1;
-      if (showPeak && st.peaks[i] > 0.02) {
-        ctx.fillStyle = 'rgba(255,242,248,.78)';
-        ctx.fillRect(bx, floorY - st.peaks[i] * h - 2, bw, 1.6);
+  // Both halves share one FFT and one smoothing update. Keep labels upright.
+  for (let side = 0; side < (mirrored ? 2 : 1); side++) {
+    const reverse = mirrored && (mirror === 'bass' ? side === 0 : side === 1);
+    const pos = t => x + w * (side + (reverse ? 1 - t : t));
+    if (reflection > 0) {
+      const fade = ctx.createLinearGradient(0, floorY, 0, floorY + reflection);
+      fade.addColorStop(0, rgba(accent, .43));
+      fade.addColorStop(1, rgba(accent, 0));
+      ctx.fillStyle = fade;
+      for (let i = 0; i < n; i++) {
+        const band = bands[i], bw = bwFor(band);
+        const v = st.values[i];
+        const level = style === 'bars' || style === 'lumi' ? v ** 1.15 : v;
+        ctx.fillRect(pos(reverse ? band.t1 : band.t0) + bw * .1, floorY, bw * .8, reflection * level);
       }
     }
-  } else if (style === 'outline') {
-    for (let i = 0; i < n; i++) {
-      const t = bands[i];
-      const bw = Math.max(1.4, bwFor(t) * 0.8);
-      const bx = x + t.t0 * w + (bwFor(t) - bw) / 2;
-      const bh = Math.max(1, st.values[i] * (h - 2));
-      ctx.fillStyle = rgba(accent, 0.08);
-      ctx.fillRect(bx, floorY - bh, bw, bh);
-      ctx.strokeStyle = rgba(accent, 0.45 + st.values[i] * 0.5);
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bx + 0.5, floorY - bh + 0.5, Math.max(1, bw - 1), Math.max(1, bh - 1));
-      if (showPeak && st.peaks[i] > 0.02) {
-        ctx.fillStyle = 'rgba(255,244,249,.8)';
-        ctx.fillRect(bx, floorY - st.peaks[i] * (h - 2) - 2, bw, 1.4);
-      }
-    }
-  } else {
-    const lumi = style === 'lumi';
-    for (let i = 0; i < n; i++) {
-      const t = bands[i];
-      const bw = lumi ? Math.max(1.8, bwFor(t) * 0.92) : Math.max(1.2, bwFor(t) * 0.8);
-      const bx = x + t.t0 * w + (bwFor(t) - bw) / 2;
-      const v = st.values[i];
-      const bh = Math.pow(v, 1.15) * (h - 2);
-      if (v > 0.38 || lumi) {
-        const g = ctx.createLinearGradient(0, floorY - Math.max(bh, 2), 0, floorY);
-        if (lumi) {
-          g.addColorStop(0, mixHex(accent, '#ffffff', 0.58));
-          g.addColorStop(0.3, accent);
-          g.addColorStop(1, rgba(accent, 0.06));
-        } else {
-          g.addColorStop(0, lighten(accent, 0.55));
-          g.addColorStop(0.35, accent);
-          g.addColorStop(1, rgba(accent, 0.35));
+    if (showGrid) {
+      const ticks = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+      mono(ctx, 5.5, '400');
+      ctx.textBaseline = 'top';
+      for (const hz of ticks) {
+        const tx = sc.to(hz);
+        if (tx < -0.01 || tx > 1.01) continue;
+        const gx = Math.round(pos(tx)) + 0.5;
+        ctx.strokeStyle = hz === 1000 ? 'rgba(255,255,255,.15)' : 'rgba(255,255,255,.055)';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx, floorY); ctx.stroke();
+        if ((!mirrored || (w >= 155 && hz !== 20000) || hz === 1000) && (hz === 50 || hz === 200 || hz === 1000 || hz === 5000 || hz === 20000)) {
+          ctx.fillStyle = 'rgba(255,255,255,.27)';
+          ctx.textAlign = hz === 20 ? 'left' : (hz === 20000 ? 'right' : 'center');
+          ctx.fillText(hz >= 1000 ? `${hz / 1000}k` : String(hz), gx, y + height + 4);
         }
-        ctx.fillStyle = g;
-      } else {
-        ctx.fillStyle = rgba(accent, 0.42);
       }
-      ctx.fillRect(bx, floorY - Math.max(1, bh), bw, Math.max(1, bh));
-      if (showPeak && st.peaks[i] > 0.02) {
-        ctx.fillStyle = 'rgba(255,242,248,.68)';
-        ctx.fillRect(bx, floorY - st.peaks[i] * (h - 2) - 2, bw, 1.5);
+      ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(pos(0), floorY + 0.5); ctx.lineTo(pos(1), floorY + 0.5); ctx.stroke();
+    }
+
+    if (style === 'led') {
+      const rows = Math.max(8, Math.floor(h / 7));
+      const rowH = h / rows;
+      for (let i = 0; i < n; i++) {
+        const t = bands[i];
+        const bw = Math.max(1.4, bwFor(t) * 0.78);
+        const bx = pos(reverse ? t.t1 : t.t0) + (bwFor(t) - bw) / 2;
+        const lit = Math.round(clamp(st.values[i], 0, 1) * rows);
+        for (let r = 0; r < lit; r++) {
+          const frac = (r + 1) / rows;
+          ctx.fillStyle = mixHex(accent, '#ffffff', 0.12 + frac * 0.22);
+          ctx.globalAlpha = 0.38 + frac * 0.62;
+          ctx.fillRect(bx, floorY - (r + 1) * rowH + rowH * 0.18, bw, Math.max(1.2, rowH * 0.62));
+        }
+        ctx.globalAlpha = 1;
+        if (showPeak && st.peaks[i] > 0.02) {
+          ctx.fillStyle = 'rgba(255,242,248,.78)';
+          ctx.fillRect(bx, floorY - st.peaks[i] * h - 2, bw, 1.6);
+        }
+      }
+    } else if (style === 'outline') {
+      for (let i = 0; i < n; i++) {
+        const t = bands[i];
+        const bw = Math.max(1.4, bwFor(t) * 0.8);
+        const bx = pos(reverse ? t.t1 : t.t0) + (bwFor(t) - bw) / 2;
+        const bh = Math.max(1, st.values[i] * (h - 2));
+        ctx.fillStyle = rgba(accent, 0.08);
+        ctx.fillRect(bx, floorY - bh, bw, bh);
+        ctx.strokeStyle = rgba(accent, 0.45 + st.values[i] * 0.5);
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + 0.5, floorY - bh + 0.5, Math.max(1, bw - 1), Math.max(1, bh - 1));
+        if (showPeak && st.peaks[i] > 0.02) {
+          ctx.fillStyle = 'rgba(255,244,249,.8)';
+          ctx.fillRect(bx, floorY - st.peaks[i] * (h - 2) - 2, bw, 1.4);
+        }
+      }
+    } else {
+      const lumi = style === 'lumi';
+      for (let i = 0; i < n; i++) {
+        const t = bands[i];
+        const bw = lumi ? Math.max(1.8, bwFor(t) * 0.92) : Math.max(1.2, bwFor(t) * 0.8);
+        const bx = pos(reverse ? t.t1 : t.t0) + (bwFor(t) - bw) / 2;
+        const v = st.values[i];
+        const bh = Math.pow(v, 1.15) * (h - 2);
+        if (v > 0.38 || lumi) {
+          const g = ctx.createLinearGradient(0, floorY - Math.max(bh, 2), 0, floorY);
+          if (lumi) {
+            g.addColorStop(0, mixHex(accent, '#ffffff', 0.58));
+            g.addColorStop(0.3, accent);
+            g.addColorStop(1, rgba(accent, 0.06));
+          } else {
+            g.addColorStop(0, lighten(accent, 0.55));
+            g.addColorStop(0.35, accent);
+            g.addColorStop(1, rgba(accent, 0.35));
+          }
+          ctx.fillStyle = g;
+        } else {
+          ctx.fillStyle = rgba(accent, 0.42);
+        }
+        ctx.fillRect(bx, floorY - Math.max(1, bh), bw, Math.max(1, bh));
+        if (showPeak && st.peaks[i] > 0.02) {
+          ctx.fillStyle = 'rgba(255,242,248,.68)';
+          ctx.fillRect(bx, floorY - st.peaks[i] * (h - 2) - 2, bw, 1.5);
+        }
       }
     }
   }
@@ -2767,7 +2789,7 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
   ctx.fillText(`PRO SPECTRUM · ${modeLabel} · ${scaleKey.toUpperCase()}`, x, y - 1);
   ctx.textAlign = 'right';
   ctx.fillStyle = 'rgba(255,255,255,.32)';
-  ctx.fillText(`${Math.round(frame.centroid || 0)} Hz`, x + w, y - 1);
+  ctx.fillText(`${Math.round(frame.centroid || 0)} Hz`, x + width, y - 1);
   ctx.textAlign = 'left';
 }
 
