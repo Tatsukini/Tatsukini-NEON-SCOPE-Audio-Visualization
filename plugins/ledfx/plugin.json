@@ -1,0 +1,17 @@
+{
+  "id": "tatsukini-neon-ledfx",
+  "name": "Tatsukini-Neon-LedFx",
+  "apiVersion": 3,
+  "entry": "index.js",
+  "version": "1.0.0",
+  "permissions": [
+    "network"
+  ],
+  "description": "手动连接 LedFx，按播放状态调用已配置的灯光场景。默认关闭。",
+  "compatibility": {
+    "channels": [
+      "canary"
+    ],
+    "minBuild": "1229_02"
+  }
+}

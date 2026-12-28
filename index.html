@@ -164,6 +164,7 @@
             <div class="section-head"><span>动画设计</span><em>ANIMATION</em></div>
             <p class="section-help">按时间码插入颜色、BPM、文字、字幕、标题卡和效果动作，预览与导出同步生效。</p>
             <div class="anim-builder-launch">
+              <button class="btn primary" id="motionStudio">高级动画 ↗</button>
               <button class="btn primary" id="animOpenBuilder">＋ 添加动作…</button>
               <span>按类型填写字段，自动生成动作脚本</span>
             </div>
@@ -901,7 +902,7 @@
                 <small>仅本次会话 · 导出只使用主音轨</small>
               </div>
               <div id="milkControls">
-                <select id="milkStyle" aria-label="MilkDrop 预设"><option value="halo">极光环</option><option value="current">洋流</option><option value="custom">导入参数</option></select>
+                <select id="milkStyle" aria-label="MilkDrop 预设"><option value="halo">极光环</option><option value="current">洋流</option><option value="ember">余烬</option><option value="lagoon">潮池</option><option value="iris">虹膜</option><option value="custom">导入参数</option></select>
                 <select id="milkQuality" aria-label="渲染比例"><option value="0.5">50%</option><option value="1">100%</option><option value="0.25">25%</option></select>
                 <button class="mini-action" id="loadMilk">导入 .milk 数值</button>
                 <input type="file" id="milkFile" accept=".milk" hidden>

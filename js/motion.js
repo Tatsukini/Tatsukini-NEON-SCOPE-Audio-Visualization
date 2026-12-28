@@ -13,7 +13,12 @@ function numeric(input) {
 }
 function preset(s) {
   const current = s.milkStyle === 'current';
-  const custom = s.milkStyle === 'custom' ? numeric(s.milkValues) : {};
+  const styles={
+    ember:{zoom:1.035,rot:.012,warp:.52,wave_mode:5,wave_r:1,wave_g:.32,wave_b:.08,decay:.95},
+    lagoon:{zoom:1.006,rot:-.009,warp:1.35,wave_mode:3,wave_r:.07,wave_g:1,wave_b:.82,decay:.98},
+    iris:{zoom:.993,rot:.015,warp:.36,wave_mode:7,wave_r:.7,wave_g:.2,wave_b:1,wave_scale:2.1}
+  };
+  const custom = styles[s.milkStyle] || (s.milkStyle === 'custom' ? numeric(s.milkValues) : {});
   const layers = () => Array.from({length:4},()=>({baseVals:{enabled:0}}));
   return {
     baseVals:{zoom:1.012,decay:.967,warp:current ? .8 : .2,rot:current ? .008 : -.003,

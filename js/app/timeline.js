@@ -613,6 +613,7 @@ export function timelineMixin(ctx) {
         if (cue.type === 'genre') return p.name || cue.value || 'genre';
         if (cue.type === 'intro') return `blur ${p.blur ?? 0}`;
         if (cue.type === 'batch') return p.batch || cue.value || 'call';
+        if (cue.params?.studio) return '高级动画 · '+cue.value;
         if (cue.type === 'modfx') {
           const target = (this.state.modules || []).find((m) => m.id === p.target);
           const name = target ? (target.title || MODULE_DEFS[target.type]?.name || target.type) : '模块动作';

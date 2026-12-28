@@ -13,6 +13,7 @@ export function actionBuilderMixin(ctx) {
       },
 
     _openActionBuilder(type = 'effect', cue = null, atTime = null) {
+        if(cue?.params?.studio)return this.openStudio?.(cue.id);
         if (!this.dom.actionBuilderModal) return;
         if (cue && !['bpm', 'color', 'genre', 'effect', 'intro', 'text', 'subtitle', 'mash', 'batch', 'modfx'].includes(cue.type)) {
           this._toast('该旧动作请在动画脚本区直接编辑', 'info');

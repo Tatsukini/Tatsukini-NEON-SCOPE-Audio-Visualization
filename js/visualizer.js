@@ -4,6 +4,7 @@ import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
 import { resolveTimeSignature } from './music.js';
 
+import { motions,paintMotion } from './motion-fx.js';
 const GUIDE_THRESHOLD = 10;
 const GRID = 8;
 const MIN_W = 150;
@@ -668,7 +669,9 @@ export class Visualizer {
       return;
     }
     this._needsRedraw = false;
-    const frame = this.engine.analyze(dt);
+    let frame = this.engine.analyze(dt);
+    if(!this.exportMode&&!this.engine.hasAudio&&this.studioTime!=null)
+      frame={...frame,time:this.studioTime};
     this.engine.onEnded = this.engine.onEnded || null;
     this._draw(frame, dt);
     this.callbacks.onTick?.(frame, this.fps, dt);
@@ -729,6 +732,17 @@ export class Visualizer {
   }
 
   _draw(frame, dt) {
+    const original=this.state;
+    const segment=this.sequence?.(frame.time);
+    if(segment?.scene){
+      const {modules,theme,cues}=segment.scene;
+      this.state={...original,modules,settings:{...original.settings,...theme},
+        animationCues:[...cues,...original.animationCues.filter(c=>c.params?.studio)]};
+    }
+    try{this._renderScene(frame,dt,segment)}finally{this.state=original}
+  }
+
+  _renderScene(frame, dt, segment) {
     let ctx = this.ctx;
     const w = STAGE_W, h = STAGE_H;
     const s = this.state.settings;
@@ -764,6 +778,16 @@ export class Visualizer {
     });
 
     this._drawAtmosphere(ctx, w, h, frame, s);
+    const fx=motions(this.state.animationCues,frame.time);
+    const compose=effect=>{
+      const layer=this._nodeLayer('@composition',ctx.canvas.width,ctx.canvas.height);
+      const g=layer.getContext('2d');
+      g.resetTransform();g.clearRect(0,0,layer.width,layer.height);
+      g.drawImage(ctx.canvas,0,0);
+      ctx.clearRect(0,0,w,h);
+      paintMotion(ctx,layer,exportCrop||{x:0,y:0,w,h},effect,frame);
+    };
+    if(fx.has('@background'))compose(fx.get('@background'));
     // Draw modules once. Only the independent window receives the key colour.
     if (this.greenOutput && !this.exportMode) {
       const layer = this.stageLayer ||= document.createElement('canvas');
@@ -779,7 +803,7 @@ export class Visualizer {
     const layered = !this.exportMode && renderArchitecture !== 'direct' && computeArchitecture !== 'main';
     this.layerFrame++;
     const runtime = this._runtimeOverrides(frame.time);
-    const occluded = this._occludedModuleIds(sorted, runtime);
+    const occluded = fx.size ? new Set() : this._occludedModuleIds(sorted, runtime);
     const profiler = s.profiler === true;
     for (const mod of sorted) {
       try {
@@ -788,7 +812,7 @@ export class Visualizer {
         if (!(r.opacity > 0.002)) continue;
         if (occluded.has(mod.id)) continue;
         // 完全在舞台外的模块直接裁剪掉。
-        if (r.x + mod.w < 0 || r.y + mod.h < 0 || r.x > w || r.y > h) continue;
+        if (!fx.has(mod.id) && (r.x + mod.w < 0 || r.y + mod.h < 0 || r.x > w || r.y > h)) continue;
         const accent = this._moduleAccent(mod);
         const t0 = profiler ? performance.now() : 0;
         // 模块级钩子：先让插件改写绘制矩形，再在绘制前后各触发一次
@@ -799,7 +823,15 @@ export class Visualizer {
         }
         const drawRect = { ...r, ...body };
         this.hookEmit?.('renderer:module:before', { mod, body, frame, settings: s });
-        this._drawModuleNode(ctx, mod, accent, frame, palette, drawRect, layered, renderArchitecture, computeArchitecture);
+        if(fx.has(mod.id)){
+          const k=Math.min(4096/Math.max(mod.w,mod.h),Math.max(1,ctx.getTransform().a));
+          const layer=this._nodeLayer('@motion',Math.ceil(mod.w*k),Math.ceil(mod.h*k));
+          const g=layer.getContext('2d');
+          g.setTransform(k,0,0,k,0,0);g.clearRect(0,0,mod.w,mod.h);
+          this._drawModuleNode(g,mod,accent,frame,palette,{...drawRect,x:0,y:0,rotation:0},false,renderArchitecture,computeArchitecture);
+          const p=fx.get(mod.id);
+          paintMotion(ctx,layer,{...mod,x:drawRect.x,y:drawRect.y},{...p,roll:p.roll+r.rotation},frame);
+        }else this._drawModuleNode(ctx, mod, accent, frame, palette, drawRect, layered, renderArchitecture, computeArchitecture);
         this.hookEmit?.('renderer:module:after', { mod, body, frame, settings: s });
         if (profiler) this._recordModuleCost(mod.id, performance.now() - t0);
       } catch (err) {
@@ -814,6 +846,10 @@ export class Visualizer {
     if (s.chromaShake) this._drawPersistentChromaShake(ctx, w, h, frame, s);
     this._drawMotionOverlay(ctx, w, h, frame, s);
 
+    if(fx.has('@stage'))compose(fx.get('@stage'));
+    if(segment?.fade>0){
+      ctx.save();ctx.fillStyle='black';ctx.globalAlpha=segment.fade;ctx.fillRect(0,0,w,h);ctx.restore();
+    }
     if (ctx !== this.ctx) this.ctx.drawImage(this.stageLayer,0,0,w,h);
     if (this.exportMode && s.watermark) this._drawWatermark(ctx, w, h, frame);
     this.hookEmit?.('renderer:frame:after', { ctx, w, h, frame, settings: s });
@@ -1627,7 +1663,7 @@ export class Visualizer {
     if (!Array.isArray(cues) || !cues.length) return null;
     let map = null;
     for (const cue of cues) {
-      if (cue.type !== 'modfx') continue;
+      if (cue.type !== 'modfx' || cue.params?.studio) continue;
       const target = cue.params?.target;
       if (!target) continue;
       const duration = Number(cue.duration) || 0;

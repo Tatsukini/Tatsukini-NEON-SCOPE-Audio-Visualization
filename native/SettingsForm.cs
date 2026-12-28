@@ -25,10 +25,10 @@ internal sealed class SettingsForm : Form
     public SettingsForm(CoreWebView2Environment environment, string baseUrl, string? tab = null)
     {
         _environment = environment;
-        _url = baseUrl.TrimEnd('/') + "/?settings=1"
+        _url = baseUrl.TrimEnd('/') + (tab=="motion" ? "/?motion=1" : "/?settings=1")
             + (string.IsNullOrWhiteSpace(tab) ? string.Empty : "&tab=" + Uri.EscapeDataString(tab));
 
-        Text = "NEON//SCOPE — 设置";
+        Text = tab=="motion" ? "NEON//SCOPE — 高级动画" : "NEON//SCOPE — 设置";
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(8, 5, 13);
         ForeColor = Color.FromArgb(255, 79, 139);
@@ -56,7 +56,7 @@ internal sealed class SettingsForm : Form
             ForeColor = Color.FromArgb(255, 79, 139),
             TextAlign = ContentAlignment.MiddleCenter,
             Font = new Font("Segoe UI", 12f, FontStyle.Regular),
-            Text = "NEON//SCOPE\r\n\r\n正在打开设置…",
+            Text = "NEON//SCOPE\r\n\r\n正在加载…",
         };
         Controls.Add(_splash);
     }

@@ -339,6 +339,11 @@ const MODULE_OPTIONS = {
     { key: 'proTilt', label: '高频倾斜', type: 'range', min: 0, max: 100, step: 5, default: 35, unit: '%' },
     { key: 'proSmooth', label: '响应平滑', type: 'range', min: 0, max: 100, step: 5, default: 45, unit: '%' },
     { key: 'proPeak', label: '峰值帽', type: 'toggle', default: true },
+    {key:'proLow',label:'下限 Hz',type:'number',min:20,max:19000,step:1,default:24},
+    {key:'proHigh',label:'上限 Hz',type:'number',min:30,max:20000,step:10,default:20000},
+    {key:'proWeight',label:'频率加权',type:'select',default:'flat',options:[['flat','平直'],['A','A 加权'],['C','C 加权']]},
+    {key:'proTint',label:'渐变方向',type:'select',default:'off',options:[['off','原配色'],['x','按频率'],['y','按能量'],['xy','频率 × 能量']]},
+    {key:'proEnd',label:'渐变终色',type:'color',default:'#65eaff'},
     { key: 'proGrid', label: '频率刻度线', type: 'toggle', default: true },
   ],
   particleWave: [
@@ -1846,7 +1851,9 @@ Object.assign(
   appCoreMixin(__APP_CTX),
 );
 
+import { studioHost,studioWindow } from './motion-studio.js';
 function boot() {
+  if(new URLSearchParams(location.search).has('motion'))return studioWindow();
   try {
     if (new URLSearchParams(location.search).has('stage')) {
       bootStageMirror();
@@ -1854,6 +1861,7 @@ function boot() {
     }
     ensureUiRoot();
     window.neonScope = new NeonScopeApp();
+    if(!location.search.includes('settings='))studioHost(window.neonScope);
   } catch (err) {
     console.error(err);
     const body = document.body;

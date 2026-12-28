@@ -1721,6 +1721,14 @@ export function pluginsMixin(ctx) {
             registerShader: spec => pending.push(shaderModule(spec)),
             scenes: {
               ...sceneTools(this,record),
+              sequence: fn=>{
+                if(fn!==null&&typeof fn!=='function')throw Error('需要轮播函数');
+                this.visualizer.sequence=fn ? time=>{
+                  if(this._pluginRuntimes.get(pluginId)!==runtime)return null;
+                  try{return fn(time)}catch{return null}
+                }:null;
+                this.visualizer._needsRedraw=true;
+              },
               registerInstaller: fn=>{
                 if(typeof fn!=='function') throw Error('需要场景安装函数');
                 runtime.installScene=fn;

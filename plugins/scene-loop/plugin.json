@@ -1,7 +1,7 @@
 {
   "id": "tatsukini-neon-scene-loop",
   "name": "Tatsukini-Neon-Scene-Loop",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 3,
   "entry": "index.js",
   "description": "本地场景轮播 · 秒或节拍",
@@ -13,7 +13,7 @@
       "canary"
     ],
     "minVersion": "0.1.4",
-    "minBuild": "1228_01",
+    "minBuild": "1229_02",
     "requires": [
       "scene.apply"
     ]

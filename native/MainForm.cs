@@ -23,7 +23,7 @@ internal sealed class MainForm : Form
     private WebView2? _webView;
     private Label? _splash;
     private CoreWebView2Environment? _environment;
-    private SettingsForm? _settingsForm;
+    private SettingsForm? _settingsForm, _motionForm;
     private StageForm? _stageForm;
     private string _saveFolder = string.Empty;
     private string _exportFolder = string.Empty;
@@ -152,6 +152,7 @@ internal sealed class MainForm : Form
         // 动画
         animMenu.DropDownItems.AddRange(new ToolStripItem[]
         {
+            new ToolStripMenuItem("高级动画工作室…", null, (_, _) => OpenMotion()),
             CommandItem("添加动作…", "A", "add-action"),
             new ToolStripSeparator(),
             CommandItem("导入动画脚本…", ".json / 旧 .txt", "import-animation"),
@@ -454,6 +455,7 @@ internal sealed class MainForm : Form
             if (!doc.RootElement.TryGetProperty("action", out var actionElement)) return;
             switch (actionElement.GetString())
             {
+                case "open-motion": OpenMotion(); break;
                 case "open-settings":
                     OpenSettingsWindow(doc.RootElement.TryGetProperty("tab", out var tabElement) ? tabElement.GetString() : null);
                     break;
@@ -612,6 +614,17 @@ internal sealed class MainForm : Form
             });
         }
         catch (Exception ex) { AppPaths.Log("Open folder failed: " + ex.Message); }
+    }
+
+    private void OpenMotion()
+    {
+        if (_environment == null) return;
+        if (_motionForm == null || _motionForm.IsDisposed)
+            _motionForm = new SettingsForm(_environment, _server.BaseUrl, "motion");
+        if (!_motionForm.Visible) _motionForm.Show(this);
+        if (_motionForm.WindowState == FormWindowState.Minimized)
+            _motionForm.WindowState = FormWindowState.Normal;
+        _motionForm.Activate();
     }
 
     private void OpenSettingsWindow(string? tab = null)

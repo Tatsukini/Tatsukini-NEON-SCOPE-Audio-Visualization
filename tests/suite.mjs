@@ -130,7 +130,8 @@ const plugin = await evaluate(`
   out.wrap = [app._applyPluginHook('test:value', 1), app._applyPluginHook('test:value', 1)];
   out.hooksAfter = app._hookNames().listeners;
   app._clearPluginHooks('test-plugin');
-  out.hooksCleared = app._hookNames().listeners.length;
+  out.hooksCleared = [app._hookState().listeners,app._hookState().wrappers]
+    .flatMap(map=>[...map.values()].flat()).filter(h=>h.pluginId==='test-plugin').length;
   app._pluginRuntimes.delete('test-plugin');
   app._savePluginRecords(app._pluginRecords().filter((r) => r.id !== 'test-plugin'));
   // 版本校验

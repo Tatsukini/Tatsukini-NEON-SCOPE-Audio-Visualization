@@ -2584,7 +2584,7 @@ function proBarkToHz(b) {
   }
   return (lo + hi) / 2;
 }
-function proScale(scale) {
+function proScale(scale,PRO_FMIN=20,PRO_FMAX=20000) {
   if (scale === 'mel') {
     const a = proHzToMel(PRO_FMIN), b = proHzToMel(PRO_FMAX);
     return {
@@ -2634,13 +2634,22 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
   const octave = modOpt(mod, 'proOctave', 'off');
   const scaleOpt = modOpt(mod, 'proScale', 'log');
   const scaleKey = ['log', 'mel', 'bark'].includes(scaleOpt) ? scaleOpt : 'log';
-  const sc = proScale(scaleKey);
+  const low=modNum(mod,'proLow',PRO_FMIN,20,19000);
+  const high=modNum(mod,'proHigh',PRO_FMAX,low+10,PRO_FMAX);
+  const sc = proScale(scaleKey,low,high);
+  const tint=modOpt(mod,'proTint','off'), end=modOpt(mod,'proEnd','#65eaff');
+  const weight=modOpt(mod,'proWeight','flat');
+  function bandColor(i,v){
+    if(tint==='off'||!/^#[0-9a-f]{6}$/i.test(end))return accent;
+    const f=i/Math.max(1,n-1);
+    return mixHex(accent,end,tint==='x'?f:tint==='y'?v:(v+f)/2);
+  }
   let bands = [];
   if (octave === 'third' || octave === 'sixth') {
     const centers = octave === 'third' ? PRO_THIRD_CENTERS : PRO_SIXTH_CENTERS;
     const half = Math.pow(2, 1 / (2 * (octave === 'third' ? 3 : 6)));
     for (const c of centers) {
-      const f0 = Math.max(PRO_FMIN, c / half), f1 = Math.min(PRO_FMAX, c * half);
+      const f0 = Math.max(low, c / half), f1 = Math.min(high, c * half);
       const t0 = sc.to(f0), t1 = sc.to(f1);
       if (t1 - t0 < 0.002) continue;
       bands.push({ t0, t1, f0, f1 });
@@ -2670,6 +2679,11 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
   for (let i = 0; i < n; i++) {
     const t = bands[i];
     let v = proRangeValue(frame, t.f0, t.f1) * 1.16 * sens;
+    if(weight==='A'||weight==='C'){
+      const q=t.f0*t.f1;
+      const c=12194**2*q/((q+20.6**2)*(q+12194**2));
+      v*=weight==='C'?1.0072*c:1.2589*c*q/Math.sqrt((q+107.7**2)*(q+737.9**2));
+    }
     v = clamp(v * (1 - tilt * (i / Math.max(1, n - 1)) * 0.55), 0, 1);
     st.values[i] = st.values[i] * smooth + v * (1 - smooth);
     if (st.values[i] > st.peaks[i]) st.peaks[i] = st.values[i];
@@ -2697,6 +2711,7 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
       mono(ctx, 5.5, '400');
       ctx.textBaseline = 'top';
       for (const hz of ticks) {
+        if(hz<low||hz>high)continue;
         const tx = sc.to(hz);
         if (tx < -0.01 || tx > 1.01) continue;
         const gx = Math.round(pos(tx)) + 0.5;
@@ -2723,7 +2738,7 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
         const lit = Math.round(clamp(st.values[i], 0, 1) * rows);
         for (let r = 0; r < lit; r++) {
           const frac = (r + 1) / rows;
-          ctx.fillStyle = mixHex(accent, '#ffffff', 0.12 + frac * 0.22);
+          ctx.fillStyle = mixHex(bandColor(i,frac), '#ffffff', 0.12 + frac * 0.22);
           ctx.globalAlpha = 0.38 + frac * 0.62;
           ctx.fillRect(bx, floorY - (r + 1) * rowH + rowH * 0.18, bw, Math.max(1.2, rowH * 0.62));
         }
@@ -2739,6 +2754,7 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
         const bw = Math.max(1.4, bwFor(t) * 0.8);
         const bx = pos(reverse ? t.t1 : t.t0) + (bwFor(t) - bw) / 2;
         const bh = Math.max(1, st.values[i] * (h - 2));
+        const accent=bandColor(i,st.values[i]);
         ctx.fillStyle = rgba(accent, 0.08);
         ctx.fillRect(bx, floorY - bh, bw, bh);
         ctx.strokeStyle = rgba(accent, 0.45 + st.values[i] * 0.5);
@@ -2756,6 +2772,7 @@ function drawProSpectrum(ctx, mod, body, frame, st, env) {
         const bw = lumi ? Math.max(1.8, bwFor(t) * 0.92) : Math.max(1.2, bwFor(t) * 0.8);
         const bx = pos(reverse ? t.t1 : t.t0) + (bwFor(t) - bw) / 2;
         const v = st.values[i];
+        const accent=bandColor(i,v);
         const bh = Math.pow(v, 1.15) * (h - 2);
         if (v > 0.38 || lumi) {
           const g = ctx.createLinearGradient(0, floorY - Math.max(bh, 2), 0, floorY);

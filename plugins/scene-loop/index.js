@@ -15,6 +15,7 @@ export function activate({scenes,storage,audio,stage,hooks,registerSettingsPanel
   }
   hooks.on('renderer:frame:after',()=>{
     if(!run) return;
+    if(run.renderOnly && audio.getAnalysis()===run.analysis)return;
     if(stage.exporting || audio.getAnalysis()!==run.analysis) {
       run=null;
       update('导出或音轨变化，轮播已停止');
@@ -34,8 +35,12 @@ export function activate({scenes,storage,audio,stage,hooks,registerSettingsPanel
       <select aria-label="切换间隔"><option value="beats">每隔拍数</option><option value="seconds">每隔秒数</option></select>
       <input aria-label="间隔" type="number" min="1" max="256" value="8" style="width:65px">
       <button class="mini-action">开始轮播</button><button class="mini-action">停止</button>
-      <button class="mini-action">恢复开始前布局</button></div>
-      <p role="status"></p><small>按音轨时间循环，替换布局、配色及动作。请先保存工程。导出不含自动切换。</small><ol></ol>`;
+      <button class="mini-action">恢复开始前布局</button>
+      <label><input type="checkbox" data-film>无损预览与导出</label>
+      <label><input type="checkbox" data-stars>仅收藏</label><label><input type="checkbox" data-random>随机不重复</label>
+      <label>淡黑过渡 s <input type="number" data-fade min="0" max="3" step=".1" value=".4" style="width:60px"></label></div>
+      <p role="status"></p><small>勾选无损预览可在导出中轮播，不覆盖工程。随机和过渡仅在此模式有效。普通模式将替换布局与动作，请先保存。</small><ol></ol>`;
+    const film=container.querySelector('[data-film]'),shuffle=container.querySelector('[data-random]'),fade=container.querySelector('[data-fade]');
     const [name,count]=container.querySelectorAll('input');
     const mode=container.querySelector('select');
     const [add,start,stop,restore]=container.querySelectorAll('button');
@@ -45,12 +50,19 @@ export function activate({scenes,storage,audio,stage,hooks,registerSettingsPanel
       container.querySelector('p').textContent=message;
       add.disabled=start.disabled=mode.disabled=count.disabled=!!run||pending;
       start.disabled ||= queue.length<2;
+      film.disabled=shuffle.disabled=fade.disabled=!!run||pending;
+      if(run)film.checked=!!run.renderOnly;
       stop.disabled=!run;
       restore.disabled=!backup||pending||!!run;
       list.replaceChildren();
       queue.forEach((scene,i)=>{
         const row=document.createElement('li');
         row.textContent=(run?.index===i?'▶ ':'')+scene.name+' ';
+        const favorite=document.createElement('button');
+        favorite.className='mini-action';favorite.textContent=scene.favorite?'★ 已收藏':'☆ 收藏';
+        favorite.disabled=!!run||pending;
+        favorite.onclick=handle(()=>replace(queue.map((s,k)=>i===k?{...s,favorite:!s.favorite}:s)));
+        row.append(favorite);
         const remove=document.createElement('button');
         remove.className='mini-action'; remove.textContent='移除';remove.disabled=!!run||pending;
         remove.onclick=handle(()=>replace(queue.filter((_,k)=>k!==i)));
@@ -74,13 +86,33 @@ export function activate({scenes,storage,audio,stage,hooks,registerSettingsPanel
         if(beats&&!(analysis.bpm>0)) throw Error('未识别到 BPM，请按秒切换');
         const interval=beats?step*60/analysis.bpm:step;
         const offset=beats?analysis.beatOffset||0:0;
+        if(film.checked){
+          const stars=container.querySelector('[data-stars]').checked;
+          const deck=queue.filter(s=>!stars||s.favorite).map(s=>scenes.inspect(s));
+          if(deck.length<2)throw Error('至少收藏两个场景');
+          if(shuffle.checked)for(let i=deck.length-1;i>0;i--){
+            const j=Math.floor(Math.random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]];
+          }
+          const fadeTime=Math.min(interval*.9,3,Math.max(0,+fade.value||0));
+          backup=null;
+          run={analysis,interval,offset,index:-1,renderOnly:true};
+          scenes.sequence(time=>{
+            if(!run?.renderOnly||audio.getAnalysis()!==analysis)return null;
+            const pos=Math.max(0,time-offset),slot=Math.floor(pos/interval);
+            const local=pos-slot*interval;
+            const distance=Math.min(slot?local:Infinity,interval-local);
+            return {scene:deck[slot%deck.length],fade:fadeTime?Math.max(0,1-2*distance/fadeTime):0};
+          });
+          update('无损轮播中 · '+deck.map(s=>s.name).join(' → '));
+          return;
+        }
         backup=scenes.capture('开始前布局');
         run={analysis,interval,offset,index:-1};
         show(Math.max(0,Math.floor((audio.time-offset)/interval))%queue.length);
       }catch(e){run=null;update(e.message);throw e}
       finally{pending=false;render()}
     });
-    stop.onclick=()=>{run=null;update('已停止，保留当前布局')};
+    stop.onclick=()=>{if(stage.exporting)return toast('导出中不能停止轮播','error');if(run?.renderOnly)scenes.sequence(null);run=null;update('已停止')};
     restore.onclick=handle(()=>{scenes.apply(backup);backup=null;update('已恢复开始前布局')});
     render();
   }});

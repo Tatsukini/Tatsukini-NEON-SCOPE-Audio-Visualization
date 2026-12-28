@@ -13,6 +13,7 @@ export function setStage(app,owner,{green=false,top=false,open=false}={}){
 
 const colors=['themeBg','themeWindow','themeText','themeChart'];
 const actions=['flash','text','subtitle','tint','fade','effect','color','modfx'];
+import {fields} from './motion-fx.js';
 const safeId=/^[\w:-]{1,128}$/;
 function validate(app,input){
   const text=JSON.stringify(input);
@@ -46,7 +47,16 @@ function validate(app,input){
       if(!safeId.test(k)||!['number','string','boolean'].includes(typeof v)) throw Error('只支持简单动作参数');
       params[k]=v;
     }
-    return {id:uid('cue'),type:c.type,time:c.time,duration:c.duration,value:String(c.value??''),params,keys:{}};
+    const keys={};
+    if(c.type==='modfx'&&params.studio){
+      for(const [k,frames] of Object.entries(c.keys||{})){
+        if(!Object.hasOwn(fields,k)||!Array.isArray(frames)||frames.length>512||
+          frames.some(f=>!Number.isFinite(f?.t)||f.t<0||!Number.isFinite(f?.v)))
+          throw Error('高级动画关键帧无效');
+        keys[k]=frames.map(({t,v})=>({t,v})).sort((a,b)=>a.t-b.t);
+      }
+    }
+    return {id:uid('cue'),type:c.type,time:c.time,duration:c.duration,value:String(c.value??''),params,keys};
   });
   return {format:'neon-scene/1',name:data.name.slice(0,64),modules,theme,cues};
 }
@@ -55,7 +65,7 @@ export function sceneTools(app,record){
     inspect:data=>validate(app,data),
     capture(name){
       const {modules,settings,animationCues}=app.state;
-      if(animationCues.some(c=>Object.keys(c.keys||{}).length)) throw Error('场景 v1 暂不支持关键帧，请使用工程存档');
+      if(animationCues.some(c=>!c.params?.studio&&Object.keys(c.keys||{}).length)) throw Error('场景 v1 暂不支持旧版动作关键帧，请使用工程存档');
       return validate(app,{format:'neon-scene/1',name,modules,
         theme:Object.fromEntries(colors.map(k=>[k,settings[k]])),cues:animationCues});
     },
