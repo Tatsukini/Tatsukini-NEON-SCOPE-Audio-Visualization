@@ -146,18 +146,29 @@ export function autosaveMixin(ctx) {
         this._autoSaveSignature = signature;
         try {
           const { bytes } = await this._buildArchivePackage();
+          let recovery = '';
           if (this._isNative) {
-            const response = await fetch(`/api/autosave${this._autosaveQuery()}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/zip' },
-              body: bytes,
-            });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const url = new URL('/api/autosave' + this._autosaveQuery(), location.href);
+            const write = async () => {
+              const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: bytes });
+              const result = await response.json();
+              if (!response.ok || !result.ok) throw Object.assign(new Error(result.message || '自动存档未写成'), { recoverable: result.recoverable });
+              return result.path;
+            };
+            try { await write(); }
+            catch (error) {
+              if (!error.recoverable) throw error;
+              url.searchParams.set('recovery', '1');
+              try { recovery = await write(); }
+              catch (retry) { throw Error(error.message + '；备用位置也失败：' + retry.message); }
+            }
           } else {
             await putAutosaveArchive({ savedAt: Date.now(), bytes });
           }
           this._lastAutoSaveAt = Date.now();
-          this._toast('自动存档已更新', 'success', 1600);
+          this._lastAutoSaveError = '';
+          if (recovery) this._toast('已存到备用位置：' + recovery, 'info', 6500);
+          else this._toast('自动存档已更新', 'success', 1600);
         } catch (err) {
           // A failed write must not look like a successful one on the next tick,
           // otherwise the signature check would suppress the retry forever.

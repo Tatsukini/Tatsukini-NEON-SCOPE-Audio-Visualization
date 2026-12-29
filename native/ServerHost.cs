@@ -656,21 +656,30 @@ internal sealed class ServerHost : IAsyncDisposable
         {
             try
             {
-                var target = ResolveAutosavePath(request);
+                var primary = ResolveAutosavePath(request);
+                var target = request.Query["recovery"] == "1" ? RecoveryPath(primary) : primary;
                 Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                var temp = target + ".tmp";
-                await using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
                 {
-                    await request.Body.CopyToAsync(stream);
+                    await using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        await request.Body.CopyToAsync(stream, request.HttpContext.RequestAborted);
+                        if (stream.Length == 0) throw new InvalidDataException("自动存档为空");
+                    }
+                    File.Move(temp, target, overwrite: true);
                 }
-                if (File.Exists(target)) File.Delete(target);
-                File.Move(temp, target);
+                finally
+                {
+                    try { File.Delete(temp); } catch (IOException) { }
+                }
                 return Results.Json(new { ok = true, path = target });
             }
             catch (Exception ex)
             {
                 AppPaths.Log("HTTP autosave failed: " + ex.Message);
-                return Results.Json(new { ok = false, message = ex.Message }, statusCode: 500);
+                var recoverable = ex is IOException or UnauthorizedAccessException;
+                return Results.Json(new { ok = false, message = ex.Message, recoverable }, statusCode: 500);
             }
         }).DisableAntiforgery();
 
@@ -679,6 +688,8 @@ internal sealed class ServerHost : IAsyncDisposable
             try
             {
                 var target = ResolveAutosavePath(request);
+                var recovery = RecoveryPath(target);
+                if (File.Exists(recovery)) File.Delete(recovery);
                 if (File.Exists(target)) File.Delete(target);
                 return Results.Json(new { ok = true });
             }
@@ -719,6 +730,15 @@ internal sealed class ServerHost : IAsyncDisposable
     {
         return int.TryParse(raw, out var value) ? Math.Clamp(value, min, max) : fallback;
     }
+    private static string RecoveryPath(string primary)
+    {
+        var folder = Environment.GetEnvironmentVariable("NEON_AUTOSAVE_RECOVERY");
+        if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder))
+            folder = primary == AutosavePath ? AppContext.BaseDirectory : AppPaths.Root;
+        var hash = System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(primary.ToUpperInvariant()));
+        return Path.Combine(folder, "AutosaveRecovery", Convert.ToHexString(hash)[..16], "autosave.NEON");
+    }
+
     private static string AutosavePath => Path.Combine(AppPaths.Root, "Autosave", "autosave.NEON");
 
     /// <summary>
@@ -816,6 +836,9 @@ internal sealed class ServerHost : IAsyncDisposable
     private static async Task ServeAutosaveAsync(HttpContext context)
     {
         var path = ResolveAutosavePath(context.Request);
+        var recovery = RecoveryPath(path);
+        if (File.Exists(recovery) && (!File.Exists(path) || File.GetLastWriteTimeUtc(recovery) > File.GetLastWriteTimeUtc(path)))
+            path = recovery;
         if (!File.Exists(path))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;

@@ -499,6 +499,8 @@ internal sealed class MainForm : Form
                     // 页面回传 ok:false 表示这次冲刷没写成，退出流程要拦下来。
                     var flushedOk = !(doc.RootElement.TryGetProperty("ok", out var okElement)
                         && okElement.ValueKind == JsonValueKind.False);
+                    _lastAutosaveError = !flushedOk && doc.RootElement.TryGetProperty("message", out var reason)
+                        ? reason.GetString() ?? string.Empty : string.Empty;
                     _autosaveFlush?.TrySetResult(flushedOk);
                     break;
                 case "plugin-update-prompt":
