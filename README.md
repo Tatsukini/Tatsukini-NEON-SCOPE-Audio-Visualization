@@ -185,16 +185,25 @@ node server.mjs
 
 ### 本轮新插件（仅 Canary + API 3）
 
-以下六个插件随本轮发行提供，**仅支持 Canary、API 3**，最低构建见下表；Stable `1228_01` 不支持。发行 ZIP 的 `plugins\` 目录（`aurora` / `scene-market` / `stage-key` / `prism` / `scene-loop` / `ledfx`）可用于离线本地导入；独立 EXE 用户可在「设置 → 插件」的插件市场 / 从 GitHub 安装中获取（以发布页为准）。
+以下六个插件随本轮发行提供，**仅支持 Canary、API 3**，最低构建见下表；Stable `1228_01` 不支持。发行 ZIP 的 `plugins\` 目录（`aurora` / `scene-market` / `stage-key` / `prism` / `scene-loop` / `ledfx`）可用于离线本地导入；独立 EXE 用户也可从插件市场或 GitHub 安装（见下方入口）。
+
+**安装入口**
+
+- **离线**：设置 → 插件 → 插件管理器 → 导入本地插件（选择 ZIP 解压后的 `plugins\<插件目录>`，目录内至少含 `plugin.json` 与 `index.js`）。
+- **GitHub**：设置 → 插件 → 填写 `owner/repo` → 从 GitHub 安装。
+- **插件市场**：主界面「插件市场」→ 市场主机留空 → 刷新市场。默认聚合已安装记录、安装历史、Tatsukini 名下符合规则的 GitHub 仓库与 npm 来源；没有独立静态索引仓库，搜索结果可能受网络与 GitHub API 限流影响。
+- **缺少管理器**：设置 → 插件 → 下载插件管理器（Canary 管理器为 `Tatsukini/Tatsukini_N-S_Addon_Manager-C`）。
 
 | 插件 | 版本 | 最低构建 | 权限 | 说明 / 仓库 |
 | --- | --- | --- | --- | --- |
 | 频谱极光 Aurora | 1.0.0 | 1228_01 | `modules` | 可调 GLSL 频谱极光模块；需 WebGL 2 · [`Tatsukini/Tatsukini-Neon-Aurora`](https://github.com/Tatsukini/Tatsukini-Neon-Aurora) |
 | 场景市场 Scene Market | 1.0.0 | 1228_01 | `network`, `storage` | 场景库：应用 / 导入 / 导出场景，从 GitHub 仓库安装场景；应用会替换布局、主题与动作 · [`Tatsukini/Tatsukini-Neon-Scene-Market`](https://github.com/Tatsukini/Tatsukini-Neon-Scene-Market) |
 | OBS 绿幕 Stage Key | 1.0.0 | 1228_01 | — | 独立舞台窗口的纯绿幕输出与窗口置顶；配合 OBS 抠像 · [`Tatsukini/Tatsukini-Neon-Stage-Key`](https://github.com/Tatsukini/Tatsukini-Neon-Stage-Key) |
-| 棱镜万花筒 Prism | 1.0.0 | 1228_01 | `modules` | GLSL 棱镜 / 花瓣万花筒，响应频谱与低频；需 WebGL 2 · 随发行 ZIP 的 `plugins\prism`；独立仓库 / 市场条目以发布页为准 |
-| 本地场景轮播 Scene Loop | 1.1.0 | 1229_02 | `storage` | 本地场景队列：按秒 / 按拍、收藏、随机不重复、淡黑、无损预览与导出、停止恢复；场景 v1 上限 512 KB · 随发行 ZIP 的 `plugins\scene-loop`；独立仓库 / 市场条目以发布页为准 |
-| LedFx 灯光联动 | 1.0.0 | 1229_02 | `network` | 可选外设联动：手动填写可信 LedFx 地址，播放 / 暂停触发场景；默认断开、不扫描设备、导出中不发指令；仅模拟验证 · 随发行 ZIP 的 `plugins\ledfx`；独立仓库 / 市场条目以发布页为准 |
+| 棱镜万花筒 Prism | 1.0.0 | 1228_01 | `modules` | GLSL 棱镜 / 花瓣万花筒，响应频谱与低频；需 WebGL 2 · [`Tatsukini/Tatsukini-Neon-Prism`](https://github.com/Tatsukini/Tatsukini-Neon-Prism) · 离线见 ZIP `plugins\prism` |
+| 本地场景轮播 Scene Loop | 1.1.0 | 1229_02 | `storage` | 本地场景队列：按秒 / 按拍、收藏、随机不重复、淡黑、无损预览与导出、停止恢复；场景 v1 上限 512 KB · [`Tatsukini/Tatsukini-Neon-Scene-Loop`](https://github.com/Tatsukini/Tatsukini-Neon-Scene-Loop) · 离线见 ZIP `plugins\scene-loop` |
+| LedFx 灯光联动 | 1.0.0 | 1229_02 | `network` | 可选外设联动：手动填写可信 LedFx 地址，播放 / 暂停触发场景；默认断开、不扫描设备、导出中不发指令；仅模拟验证 · [`Tatsukini/Tatsukini-Neon-LedFx`](https://github.com/Tatsukini/Tatsukini-Neon-LedFx) · 离线见 ZIP `plugins\ledfx` |
+
+> Prism / Scene Loop / LedFx 的独立仓库随本轮发布创建；发布上线前可先用发行 ZIP 的 `plugins\` 目录离线导入。
 
 > 本地插件导入后仍需通过宿主校验：频道仅 `canary`、`apiVersion` 3、最低构建满足 1228_01 / 1229_02、并声明所需能力（如 `shader.register` / `scene.apply` / `stage.output`）。LedFx 默认不连接任何设备；Scene Market 需要网络权限，只在用户主动填写仓库 / 导入时联网。
 
