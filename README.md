@@ -1,8 +1,8 @@
-﻿# NEON//SCOPE `CANARY`
+# NEON//SCOPE `CANARY`
 
 **前沿测试频道 · 功能最先落地 · 不保证稳定**
 
-[![Canary build](https://img.shields.io/badge/canary-V0.1.4__Alpha__Canary__1228__01-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.1.4_Alpha_Canary_1228_01)
+[![Canary build](https://img.shields.io/badge/canary-V0.1.4__Alpha__Canary__1229__02-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.1.4_Alpha_Canary_1229_02)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-1f6feb)](LICENSE)
 [![Stable channel](https://img.shields.io/badge/stable-V0.1.4__Stable__1228__01-6e7681)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization)
 
@@ -12,6 +12,9 @@
 > 需要稳定出片，请使用 [稳定版频道](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/releases)。
 
 Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；差别只在发布节奏与验收强度。本仓库的 Release 说明均由该轮开发对话的实际改动汇总而成，涉及界面的版本会附上对应的测试截图。
+
+> **1229_02 新功能入口**
+> 高级动画工作室 → [`docs/CANARY_1229_02.md`](docs/CANARY_1229_02.md) · 镜像频谱 / 棱镜 / 场景轮播 → [`docs/CANARY_1229.md`](docs/CANARY_1229.md) · 1228_01 的粒子波场 / 视频与摄像头 / MilkDrop / GLSL / 场景 API → [`docs/CANARY_1227.md`](docs/CANARY_1227.md)。插件 API 扩展见 [`docs/PLUGIN_API_EXTENSIONS.md`](docs/PLUGIN_API_EXTENSIONS.md)。
 
 ---
 
@@ -50,53 +53,61 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 
 | 项目 | 值 |
 | --- | --- |
-| 构建号 | `V0.1.4_Alpha_Canary_1228_01` |
+| 构建号 | `V0.1.4_Alpha_Canary_1229_02` |
 | 通道 | Canary / Alpha |
-| 基于 | `V0.1.4_Alpha_Canary_1202_37`（上一份逐版写入 CHANGELOG 的构建；1202_38–1222_04 为累积记录） |
-| 构建日期 | 2026-12-22 |
+| 基于 | `V0.1.4_Alpha_Canary_1228_01`（上一次 Canary 正式发行；`1229_01` 为中间开发版，不单独发布，改动已包含在 1229_02） |
+| 构建日期 | 2026-12-29 |
+| 发行日期 | 2026-12-30 |
+| 稳定版基线 | `V0.1.4_Stable_1228_01`（2026-12-27 发布；本轮 Stable 未改动） |
 | 许可 | AGPL-3.0-or-later（见 [LICENSE](LICENSE)、[NOTICE](NOTICE)） |
-| 可执行文件 | `dist\NEON-SCOPE.exe`、`NEON-SCOPE-win64.zip` |
+| 可执行文件 | `dist\NEON-SCOPE.exe`、`NEON-SCOPE-win64.zip`（发行 ZIP 含 `plugins\` 离线插件目录） |
 
-### 本轮改动（1202_38 → 1222_04 累积）
+### 本轮改动（1228_01 → 1229_02 累积）
 
-#### 插件 API 与插件
+> 更早的 1202_38 → 1222_04 改动（插件 API 3 分析 / 时间轴写入、Beat Grid / Drop Trigger / Section Markers、模块化、封面配色、导出画幅 / 批量等）保留在 [`CHANGELOG.md`](CHANGELOG.md)。
 
-- **插件 API 3 扩展**：`context.audio.analyze()/getAnalysis()` 离线分析（BPM / beats / 能量 / 频段 / onset / drops / buildUps）；`context.timeline.addCue/addEffects/generated/removeGenerated` 受控写入标准 effect 动作（带 `generatedBy`、可撤销、随存档、导出触发、停用自动清理）；新增 `analysis` 事件；修复 context getter 的 `this` 绑定（`audio.hasAudio/time` 等此前会报 undefined）。详见 [`docs/PLUGIN_API_EXTENSIONS.md`](docs/PLUGIN_API_EXTENSIONS.md)。
-- **新官方插件**：**节拍网格** `Tatsukini-Neon-Beat-Grid`（自动 BPM / Tap tempo / 舞台拍线 / 节拍网格模块）、**Drop 自动触发** `Tatsukini-Neon-Drop-Trigger`（检测 Drop / build-up → chroma-shake / glow 等动作）、**段落标记** `Tatsukini-Neon-Section-Markers`（自动 / 手动段落、顶部轨道与徽标、段落时间轴模块、按段落生成动画）。
-- **模块化重构**：`app.js` 拆为 18 个领域 mixin（450 方法，行为不变）；新增 `docs/ARCHITECTURE.md`、`docs/APP_METHOD_INDEX.md`；修复模块化后 `js/app/*.js` 未嵌入 exe 导致的桌面版启动失败。
+#### 高级动画工作室（1229_02）
 
-#### 画面与音频
+- **独立 Windows 窗口**：顶部菜单「动画 → 高级动画工作室…」或左侧「动画设计 → 高级动画」打开；独立窗口实时预览主舞台、音轨定位与播放，无音频时提供独立预览时钟。
+- **动画能力**：任意已添加模块、背景层、整个舞台；多关键帧、线性 / 缓入缓出 / 快速缓出 / 保持插值；XYZ 三轴旋转、纵深位移、透视、缩放、透明度、低频响应；爆发 / 上升 / 环绕粒子；缩放模糊与方向模糊。
+- **内置预设**：透视翻入、星尘爆发、低频呼吸、快速推镜、轨道环绕；撤销 / 重做与主窗口共用历史；修改可保存进工程并参与导出渲染。
+- **边界**：3D 效果是 WebGL 2 空间透视投影，不支持三维模型导入；独立窗口预览约 10 FPS、独立于导出帧率；WebGL 2 不可用时回退二维；旧版纯文本动画脚本不保留高级参数，请勿用旧脚本直接覆盖已有高级动画。
+- **与场景轮播**：场景捕获保留自身高级动画及关键帧；无损轮播优先使用场景自身动画，工程级动画可跨场景保留，同源动作只应用一次（1229_02 修复后）。
 
-- **A4 封面配色**（从封面提取 5 色写入四色主题）；**A1 高级频谱 PRO SPECTRUM**（ANSI 1/3、1/6 倍频程或 16–96 频段，Log / Mel / Bark）；**A2 环形频谱 RADIAL SPECTRUM**。
-- **D3 导出画幅模板**（16:9 / 9:16 / 1:1 / 4:5，非 16:9 为居中裁切）；**D2 片段范围 / 批量导出**（起点终点、`12.5-32; 45-78.2`、按动画时段 / 播放头带入）。
-- **快捷键补全**：新增 13 项可重绑定动作（Alt+←/→ 5 秒、`[`/`]` 音量、M 静音、Ctrl+O 导入音频、Ctrl+Shift+M 导入 MIDI、Ctrl+Shift+S 另存、Ctrl+[ / Ctrl+] 图层、Alt+= / Alt+- 时间轴缩放、W 适配舞台）；**界面缩放改为 Ctrl+Shift+滚轮**（单独的 Ctrl+滚轮不再缩放，避免 WebView2 页面缩放抢占）。
-- **模块交互**：旋转 180° 缩放手柄修正；允许模块最多一半移出舞台、宽高上限提升到舞台 150%；修复开始遮罩拦截点击；自动存档恢复修复、退出自动存档失败显示原因 / 路径；预览帧率设置移到「硬件」页。
-- **原生文件选择器**：背景图、封面、存档导入、音频 / MIDI、插件包导入全部走宿主文件选择器（修复 WebView2 隐藏 input 失效）。
-- **导出**：Hi-Res 改为 MKV + FLAC 24bit 无损；Dolby 5.1 改 E-AC-3 5.1（无 JOC）；HDR 路径应用音频设置并保持原速；纯音频 HiRes / Dolby 交 FFmpeg；应用退出时用 Job Object 清理子 ffmpeg；导出日志原生窗口 / 静默镜像 / 分块上传；修复日志 TDZ。
-- **工程存档**不再写入界面主题 / 界面设置；导入旧存档时忽略主题字段，不覆盖本机主题。
+#### 频谱、场景与联动（1229_01 / 1229_02）
 
-### 测试重点（1222_04）
+- **高级频谱 PRO SPECTRUM**：新增低频居中 / 高频居中镜像与 0–45% 渐隐倒影；自定义频率上下限、平直 / A / C 加权、按频率 / 能量 / 混合渐变终色。加权只用于可视化，不能替代校准仪表。
+- **棱镜万花筒 Prism**：GLSL 模块（花瓣数、旋转速度、频谱响应、色相），需要 WebGL 2。
+- **本地场景轮播 Scene Loop 1.1**：按秒 / 按拍切换；收藏、仅收藏、随机不重复、淡黑过渡；无损预览与导出（不覆盖工程）；停止后可恢复开始前布局；普通模式会替换布局与动作。按拍使用全曲 BPM 与首拍偏移，变速曲可能漂移；换音轨 / 重载插件 / 重启后需重新开始。场景 v1 上限 512 KB、80 模块、80 动作。
+- **场景市场 Scene Market**：从 GitHub 仓库或 JSON 导入场景、导出当前场景；应用场景会替换布局、主题与动作，请先保存工程。
+- **MilkDrop 新预设**：余烬、潮池、虹膜（Butterchurn 2.6.7，MIT，见 [`BUTTERCHURN-LICENSE.txt`](BUTTERCHURN-LICENSE.txt)；只执行数值参数，不执行 `.milk` 公式 / 脚本）。
+- **可选 LedFx 插件**：手动填写可信服务地址、读取场景、选择播放 / 暂停场景后启用；每次启动默认断开、不扫描设备、不主动连接；导出中不发送指令；断开不关闭已亮灯光。目前只用模拟响应验证，未连接真实灯具；使用需授予插件 `network` 权限。
 
-1. **插件安装**：设置 → 插件 → 从 GitHub 安装 Beat Grid / Drop Trigger / Section Markers；三插件启用、模块库出现「节拍网格」「段落时间轴」；设置页出现各自控制面板；重启后仍启用。
-2. **B3 节拍网格**：播放 demo → 自动分析 110 BPM；Tap 3 次 ≈ 113 BPM；恢复自动 → 110；舞台顶部拍线 / 拍点脉冲 / 节拍网格模块正常。
-3. **B2 Drop 自动触发**：播放并分析 → 生成 Drop / build-up 动作（demo：10 Drop + 8 build-up = 18 条）；清除 → 0；重新生成 → 18；动作在对应时间触发。
-4. **B4 段落标记**：播放 / 自动分段 → 14 段（intro / build / drop / chorus / verse / breakdown / outro）；改标签、播放头分段、删除、跳转；顶部轨道 / 当前段徽标 / 段落时间轴；按段落生成动画 / 清除。
-5. **导出画幅 / 片段**：9:16 / 1:1 / 4:5 尺寸正确且居中裁切；`12.5-32; 45-78.2` 生成多段文件；用动画时段带入起止点。
-6. **快捷键**：13 个新动作逐项验证；Ctrl+滚轮不再缩放、Ctrl+Shift+滚轮缩放界面（时间轴面板内为时间轴缩放）；旧键位映射可加载。
-7. **旧工程兼容**：2612 / 1202_37 时代的 `.NEON` 应能载入；旧主题字段被忽略；旧模块 / 动画 / MIDI 正常。
-8. **回归**：`node tests/suite.mjs` 22/22、`node tests/edge.mjs` 8/8、`node tests/features.mjs` 5/5。
+#### 1228_01 累积（背景、粒子与插件基础）
+
+- **粒子波场**模块（列数 / 波峰高度）；**视频 / 摄像头背景**（文件与摄像头不写入工程，重开需重选；导出声音仍取主音轨）；**MilkDrop 背景**与 **GLSL 着色器模块**；**独立绿幕 / 舞台置顶**（Stage Key）。
+- **场景 API**（`scene.apply` / `scene.capture` / `scene.github`）与场景市场；插件安装按频道、构建、API 版本与能力校验；市场版本固定到具体 tag / commit；插件运行时权限校验。
+
+### 测试重点（1229_02）
+
+1. **高级动画工作室**：原生独立窗口打开、目标列表（整个舞台 / 背景 / 各模块）、模块透视翻入（起点 Y 轴 -78°、3 秒；1.5 秒插值 -39°）、中间关键帧、背景粒子预设写回、撤销 / 重做、无音频预览、工程保存与导出渲染（原生顶部菜单点击与同进程关窗重开待补测）。
+2. **场景轮播 1.1**：至少两个布局入队；按秒 / 按拍切换；收藏 / 仅收藏 / 随机不重复；淡黑过渡；无损预览与导出中保持轮播；停止与恢复；场景自身高级动画 vs 工程级动画优先级。
+3. **频谱 / 粒子 / Prism**：高级频谱低频居中 / 高频居中 / 倒影、自定义频段、A/C 加权与渐变像素校验；粒子波场与 Prism 渲染；WebGL 2 不可用时的回退 / 提示。
+4. **MilkDrop**：余烬 / 潮池 / 虹膜预设切换；数值参数读取；GLSL 编译失败回退；视频 / 摄像头 / 绿幕舞台。
+5. **新插件导入与兼容**：Aurora / Scene Market / Stage Key / Prism / Scene Loop / LedFx 本地导入；频道（仅 Canary）、最低构建（1228_01 / 1229_02）、API 3 与权限校验；场景市场 mock GitHub 与格式拒绝；LedFx mock 响应、默认断开。
+6. **回归**：`node tests/suite.mjs` 22/22、`edge.mjs` 8/8、`features.mjs` 5/5；`studio.mjs`、`motion.mjs`、`prism.mjs` 全部通过；新增动画 / 联动测试 36/36（Codex 侧记录，DSH 独立复跑 exit 0）。
+7. **未实测 / 手动复核**：真实摄像头权限与采集、真实 LedFx 灯具、长时间 4K 编码、原生顶部菜单点击与同进程关窗重开、低端 GPU 下镜像 / 倒影 / Prism 帧率。
 
 ### 回归清单
 
-- [x] headless：suite 22/22、edge 8/8、features 5/5
-- [x] 插件安装 / 启用 / 重载 / 停用（B2 / B3 / B4 三个 GitHub 插件）
-- [x] demo 分析 / Tap / 自动 BPM；Drop 生成 / 清除 / 重新生成；段落自动分段 / 编辑 / 动画
-- [ ] 手动：9:16 / 1:1 / 4:5 导出实看安全区（居中裁切，靠边模块会被裁掉）
-- [ ] 手动：批量片段导出多文件命名 `-p01`…
-- [ ] 手动：Hi-Res（MKV + FLAC 24bit）/ Dolby（E-AC-3 5.1）导出在播放器里确认音轨
-- [ ] 手动：旧 `.NEON` 工程（2612 及以前）打开后模块、动画、MIDI、音频齐全
-- [ ] 手动：Ctrl+滚轮 / Ctrl+Shift+滚轮；旧自定义键位与新增默认键冲突时是否被重置
-- [ ] 手动：退出自动存档失败路径提示；自动存档恢复开关
+- [x] headless：suite 22/22、edge 8/8、features 5/5、studio / motion / prism 全部 exit 0
+- [x] 动画面板：目标列表、预设写回主窗口时间轴、关键帧 / 撤销 / 重做（Codex 原生窗口实测；DSH 浏览器 ?motion=1 跨窗口复核）
+- [x] 场景轮播 1.1：按秒 / 拍、收藏、随机、淡黑、无损导出、停止恢复、场景动画与工程动画
+- [x] 高级频谱镜像 / 倒影 / 自定义频段 / A/C 加权 / 渐变；Prism / 粒子波场 / MilkDrop 新预设
+- [x] 新插件本地导入与频道 / 构建 / API / 权限校验；LedFx mock；场景市场 mock
+- [ ] 手动：原生顶部菜单打开动画面板、同进程关闭重开窗口；真实摄像头权限与采集
+- [ ] 手动：真实 LedFx 灯具联动；长时间 4K 编码；低端 GPU 下动效 / Prism 帧率
+- [ ] 手动：旧 `.NEON` 工程（2612 / 1202_37）载入后模块、动画、MIDI、音频齐全
 
 ---
 
@@ -171,6 +182,21 @@ node server.mjs
 | 模块组管理 | [`Tatsukini/Tatsukini-Neon-Module-Groups`](https://github.com/Tatsukini/Tatsukini-Neon-Module-Groups) | 把不同模块划进同一模块组，统一套用模块外观与位置尺寸，不动模块专属参数 |
 | 插件公共 API | [`Tatsukini/Tatsukini-Neon-Addon-API`](https://github.com/Tatsukini/Tatsukini-Neon-Addon-API) | 给插件开发用的共享工具箱与注册表：频谱分段、颜色工具、防抖、跨插件注册表 |
 | 插件管理器 | [`Tatsukini/Tatsukini_N-S_Addon_Manager-C`](https://github.com/Tatsukini/Tatsukini_N-S_Addon_Manager-C)（Canary）<br>[`-R`](https://github.com/Tatsukini/Tatsukini_N-S_Addon_Manager-R)（稳定版） | 插件管理器本体。**发布包不再内置**，首次打开 设置 → 插件 点「下载插件管理器」即可 |
+
+### 本轮新插件（仅 Canary + API 3）
+
+以下六个插件随本轮发行提供，**仅支持 Canary、API 3**，最低构建见下表；Stable `1228_01` 不支持。发行 ZIP 的 `plugins\` 目录（`aurora` / `scene-market` / `stage-key` / `prism` / `scene-loop` / `ledfx`）可用于离线本地导入；独立 EXE 用户可在「设置 → 插件」的插件市场 / 从 GitHub 安装中获取（以发布页为准）。
+
+| 插件 | 版本 | 最低构建 | 权限 | 说明 / 仓库 |
+| --- | --- | --- | --- | --- |
+| 频谱极光 Aurora | 1.0.0 | 1228_01 | `modules` | 可调 GLSL 频谱极光模块；需 WebGL 2 · [`Tatsukini/Tatsukini-Neon-Aurora`](https://github.com/Tatsukini/Tatsukini-Neon-Aurora) |
+| 场景市场 Scene Market | 1.0.0 | 1228_01 | `network`, `storage` | 场景库：应用 / 导入 / 导出场景，从 GitHub 仓库安装场景；应用会替换布局、主题与动作 · [`Tatsukini/Tatsukini-Neon-Scene-Market`](https://github.com/Tatsukini/Tatsukini-Neon-Scene-Market) |
+| OBS 绿幕 Stage Key | 1.0.0 | 1228_01 | — | 独立舞台窗口的纯绿幕输出与窗口置顶；配合 OBS 抠像 · [`Tatsukini/Tatsukini-Neon-Stage-Key`](https://github.com/Tatsukini/Tatsukini-Neon-Stage-Key) |
+| 棱镜万花筒 Prism | 1.0.0 | 1228_01 | `modules` | GLSL 棱镜 / 花瓣万花筒，响应频谱与低频；需 WebGL 2 · 随发行 ZIP 的 `plugins\prism`；独立仓库 / 市场条目以发布页为准 |
+| 本地场景轮播 Scene Loop | 1.1.0 | 1229_02 | `storage` | 本地场景队列：按秒 / 按拍、收藏、随机不重复、淡黑、无损预览与导出、停止恢复；场景 v1 上限 512 KB · 随发行 ZIP 的 `plugins\scene-loop`；独立仓库 / 市场条目以发布页为准 |
+| LedFx 灯光联动 | 1.0.0 | 1229_02 | `network` | 可选外设联动：手动填写可信 LedFx 地址，播放 / 暂停触发场景；默认断开、不扫描设备、导出中不发指令；仅模拟验证 · 随发行 ZIP 的 `plugins\ledfx`；独立仓库 / 市场条目以发布页为准 |
+
+> 本地插件导入后仍需通过宿主校验：频道仅 `canary`、`apiVersion` 3、最低构建满足 1228_01 / 1229_02、并声明所需能力（如 `shader.register` / `scene.apply` / `stage.output`）。LedFx 默认不连接任何设备；Scene Market 需要网络权限，只在用户主动填写仓库 / 导入时联网。
 
 ---
 
@@ -254,7 +280,7 @@ node server.mjs
 
 ## 与稳定版的差异
 
-Canary 具备稳定版的全部工作台能力，并先行接收新功能；完整功能清单、插件规范与架构说明以[稳定版 README](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization)为准。当前基于 `V0.1.4` 线先行落地：
+Canary 具备稳定版的全部工作台能力，并先行接收新功能；完整功能清单、插件规范与架构说明以[稳定版 README](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization)为准。当前 Stable 发行基线为 `V0.1.4_Stable_1228_01`（2026-12-27 发布）；Canary `1229_01 / 1229_02` 是在该基线上的下一轮试验功能（镜像频谱、Prism、场景轮播、高级动画工作室、LedFx 等），尚未进入 Stable。`V0.1.4` 线先行落地：
 
 - **预览原生分辨率直绘**：按画布原生分辨率直接绘制（最大 1920×1080），不由 CSS 放大；预览与导出共用同一套绘制路径。
 - **界面音效**：开关、按钮与关键操作使用合成音效，无外部音频文件。
@@ -271,6 +297,11 @@ Canary 具备稳定版的全部工作台能力，并先行接收新功能；完�
 - MIDI 仅驱动可视化，不参与音频合成或分析。
 - Canary 构建间的存档、设置与键位可能变化；跨构建异常请先清空应用数据目录再复测。
 - 未签名构建在签名启用前仍可能触发 SmartScreen 提示。
+- **高级动画工作室**：3D 为 WebGL 2 空间透视投影，不支持三维模型导入；独立窗口预览约 10 FPS，仅用于定位，成片按导出帧率渲染；WebGL 2 不可用时回退 2D（透视 / 3D 效果失效）；旧版纯文本动画脚本不保留高级参数。
+- **场景轮播**：按拍模式使用全曲固定 BPM 与首拍偏移，变速曲可能漂移；场景 v1 上限 512 KB / 80 模块 / 80 动作；换音轨、重载插件或重启后需重新开始；普通模式会替换布局与动作，请先保存工程；无损轮播导出未做长时间 4K 编码验证。
+- **LedFx**：仅用模拟响应验证，未连接真实灯具；需要 LedFx 的 Scenes API 且允许应用访问；只接受 `http(s)://主机:端口` 形式的可信地址，不扫描设备、不自动连接。
+- **摄像头**：原生 WebView2 的真实摄像头权限与采集尚未实测；当前仅在隔离浏览器用模拟视频设备验证；文件 / 摄像头背景不写入工程，重开需重新选择。
+- **新插件**：Aurora / Scene Market / Stage Key / Prism / Scene Loop / LedFx 仅支持 Canary + API 3；LedFx 需 `network`、Scene Market 需 `network,storage`；Scene Loop 等场景数据受宿主存储上限约束。
 
 ---
 
@@ -306,4 +337,3 @@ dist/                      可分发 EXE
 GitHub Actions（`.github/workflows/build-windows.yml`）在推送 `V*` 标签或手动触发时构建未签名产物；当前仍未启用代码签名，EXE 首次运行可能触发 SmartScreen。
 
 反馈请使用本仓库 Issues，并注明构建号与复现步骤。
-
