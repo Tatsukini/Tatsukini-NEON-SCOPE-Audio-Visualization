@@ -4,7 +4,12 @@
 //   node sync-version.mjs --check   # verify only; exit 1 with a list of mismatches (release gate)
 // Optional: NEON_BUILD_YEAR=2026 to pin the year used for the build date.
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { APP_VERSION, APP_BUILD, APP_CHANNEL, APP_VERSION_TAG } from './js/core.js';
+
+// Always resolve project files relative to this script, not the caller's cwd
+// (build-native.ps1 may be invoked from another directory).
+process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 
 const checkOnly = process.argv.includes('--check');
 const [day, serial] = APP_BUILD.split('_');
