@@ -334,6 +334,14 @@ powershell -ExecutionPolicy Bypass -File .\build-native.ps1
 
 要求 .NET 8 SDK；脚本在 `dist\` 生成 `NEON-SCOPE.exe` 并打包 `NEON-SCOPE-win64.zip`。
 
+发布前版本门禁（当前 `APP_BUILD` 对应 `1229_02` / 构建日期 `2026-12-29`）：
+
+```bash
+node sync-version.mjs --check
+```
+
+`sync-version.mjs` 会同步 `package.json`、`native/NeonScope.csproj`、README 的 Canary 徽章 / 构建号 / 构建日期，以及 `EXE使用说明.txt` 的标题与品牌行；`--check` 额外核对 CHANGELOG 顶部条目、Stable 徽章未被误改、README 发行日期行存在。Stable 徽章、发行日期与 CHANGELOG 正文仍由发布者手动维护。
+
 ```
 index.html / styles.css    工作台界面
 js/                        前端模块、音频分析、MIDI、导出、音效

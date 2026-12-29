@@ -49,8 +49,8 @@ const checks = [
   {
     file: README,
     label: 'README stable badge preserved',
-    ok: (text) => /badge\/stable-V0\.1\.4__Stable__\d{4}__\d{2}/.test(text),
-    expect: 'stable badge V0.1.4__Stable__MMDD__NN (independent of Canary sync)',
+    ok: (text) => /badge\/stable-V[\w.]+__Stable__\d{4}__\d{2}/.test(text),
+    expect: 'stable badge V<version>__Stable__MMDD__NN (independent of Canary sync)',
   },
   {
     file: README,
