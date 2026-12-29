@@ -25,11 +25,10 @@ $env:DOTNET_NOLOGO = "1"
 
 New-Item -ItemType Directory -Force $env:TEMP, $env:DOTNET_CLI_HOME, $env:NUGET_PACKAGES, $env:NUGET_HTTP_CACHE_PATH | Out-Null
 
-if (Test-Path $dist) {
-    Get-ChildItem $dist -Force | Remove-Item -Recurse -Force
-} else {
-    New-Item -ItemType Directory -Force $dist | Out-Null
-}
+# Stage only the files selected below. Never remove a portable user profile in dist.
+$publish = Join-Path $cache "publish"
+$stage = Join-Path $cache ("package-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force $dist, $stage | Out-Null
 
 Write-Host "Publishing NEON//SCOPE (single-file, win-x64)..." -ForegroundColor Magenta
 
@@ -38,7 +37,8 @@ Write-Host "Publishing NEON//SCOPE (single-file, win-x64)..." -ForegroundColor M
 $corePath = Join-Path $root "js\core.js"
 $coreOriginal = $null
 if ($ForDistribution) {
-    $coreOriginal = Get-Content $corePath -Raw -Encoding UTF8
+    $originalBytes = [IO.File]::ReadAllBytes($corePath)
+    $coreOriginal = [IO.File]::ReadAllText($corePath)
     $patched = $coreOriginal.Replace('export const APP_ADDON_MANAGER_BUNDLED = true;', 'export const APP_ADDON_MANAGER_BUNDLED = false;')
     if ($patched -eq $coreOriginal) { throw "APP_ADDON_MANAGER_BUNDLED flag not found; distribution build would still bundle the manager" }
     Set-Content -Path $corePath -Value $patched -Encoding UTF8 -NoNewline
@@ -53,63 +53,40 @@ dotnet publish $project `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:EnableCompressionInSingleFile=true `
-    -o $dist
+    -o $publish
+    if ($LASTEXITCODE) { throw "dotnet publish failed" }
 }
 finally {
     if ($coreOriginal -ne $null) {
-        Set-Content -Path $corePath -Value $coreOriginal -Encoding UTF8 -NoNewline
+        [IO.File]::WriteAllBytes($corePath, $originalBytes)
         Write-Host "  restored js/core.js" -ForegroundColor Yellow
     }
 }
 
-Get-ChildItem $dist -Filter "*.xml" -ErrorAction SilentlyContinue | Remove-Item -Force
-Get-ChildItem $dist -Directory -Filter "NEONScopeData" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+node (Join-Path $root "sync-version.mjs") --check
+if ($LASTEXITCODE) { throw "Post-build version check failed" }
 
-# js/core.js is the single source of truth for the version string. Everything
-# else that quotes a build tag (readme, exe notes, the in-app alpha banner via
-# APP_VERSION_TAG) must follow it, otherwise they silently drift.
-$coreText = Get-Content $corePath -Raw -Encoding UTF8
-$verParts = @{
-    version = [regex]::Match($coreText, "APP_VERSION = '([^']+)'").Groups[1].Value
-    channel = [regex]::Match($coreText, "APP_CHANNEL = '([^']+)'").Groups[1].Value
-    build   = [regex]::Match($coreText, "APP_BUILD = '([^']+)'").Groups[1].Value
+Copy-Item -LiteralPath (Join-Path $publish 'NEON-SCOPE.exe') -Destination $stage
+foreach ($name in 'EXE使用说明.txt','README.md','CHANGELOG.md','PLUGIN_SPEC.md','LICENSE','NOTICE','BUTTERCHURN-LICENSE.txt','assets') {
+    Copy-Item -LiteralPath (Join-Path $root $name) -Destination $stage -Recurse
 }
-if (-not $verParts.version -or -not $verParts.channel -or -not $verParts.build) {
-    throw "could not read APP_VERSION / APP_CHANNEL / APP_BUILD from js/core.js"
+foreach ($id in 'aurora','scene-market','stage-key','prism','scene-loop','ledfx') {
+    $src = Join-Path $root "plugins/$id"
+    $target = Join-Path $stage "plugins/$id"
+    $manifest = Get-Content -LiteralPath (Join-Path $src 'plugin.json') -Encoding UTF8 -Raw | ConvertFrom-Json
+    if ($manifest.id -ne "tatsukini-neon-$id" -or $manifest.entry -ne 'index.js') {
+        throw "Unexpected plugin manifest: $id"
+    }
+    New-Item -ItemType Directory -Force $target | Out-Null
+    foreach ($file in 'index.js','plugin.json','README.md','LICENSE','NOTICE') {
+        $path = Join-Path $src $file
+        if ($file -in 'index.js','plugin.json' -or (Test-Path -LiteralPath $path)) {
+            Copy-Item -LiteralPath $path -Destination $target
+        }
+    }
 }
-$tag = "V{0}_{1}_{2}" -f $verParts.version, $verParts.channel, $verParts.build
-$tagBadge = $tag.Replace('_', '__')
-
-$notesPath = Join-Path $root "EXE使用说明.txt"
-$notesLines = Get-Content $notesPath -Encoding UTF8
-if ($notesLines.Count -gt 0) {
-    $notesLines[0] = "NEON//SCOPE  $tag  (Windows x64)"
-    Set-Content -Path $notesPath -Value $notesLines -Encoding UTF8
-}
-
-$readmePath = Join-Path $root "README.md"
-$readmeText = Get-Content $readmePath -Raw -Encoding UTF8
-# Only the badge and the "build number" table row are current-version claims.
-# Other mentions (screenshot build, based-on, license history) are historical
-# facts and must not be rewritten.
-$readmeText = [regex]::Replace($readmeText, 'canary-V[0-9.]+_+Alpha_+Canary_+[0-9]+_+[0-9]+', "canary-$tagBadge")
-$readmeText = [regex]::Replace($readmeText, '(\| 构建号 \| `)V[0-9.]+_Alpha_Canary_[0-9]+_[0-9]+(`)', "`${1}$tag`${2}")
-Set-Content -Path $readmePath -Value $readmeText -Encoding UTF8 -NoNewline
-Write-Host "  version synced: $tag" -ForegroundColor Yellow
-
-Copy-Item (Join-Path $root "EXE使用说明.txt") (Join-Path $dist "使用说明.txt") -Force
-Copy-Item (Join-Path $root "LICENSE") $dist -Force
-Copy-Item (Join-Path $root "NOTICE") $dist -Force
-# Ship editable demo assets beside the EXE; the native server overlays these on
-# the embedded fallback so the ZIP remains a complete portable package.
-$assetDist = Join-Path $dist "assets"
-New-Item -ItemType Directory -Force $assetDist | Out-Null
-Copy-Item (Join-Path $root "assets\*") $assetDist -Force
-
-$zip = Join-Path $root "NEON-SCOPE-win64.zip"
-if (Test-Path $zip) { Remove-Item $zip -Force }
-Compress-Archive -Path (Join-Path $dist "*") -DestinationPath $zip -CompressionLevel Optimal
-Write-Host ""
-Write-Host "Done:" -ForegroundColor Green
-Write-Host "  EXE: $dist\NEON-SCOPE.exe"
-Write-Host "  ZIP: $zip"
+$zip = Join-Path $root 'NEON-SCOPE-win64.zip'
+Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal -Force
+Copy-Item -Path (Join-Path $stage '*') -Destination $dist -Recurse -Force
+Write-Host "EXE: $dist/NEON-SCOPE.exe"
+Write-Host "ZIP: $zip"

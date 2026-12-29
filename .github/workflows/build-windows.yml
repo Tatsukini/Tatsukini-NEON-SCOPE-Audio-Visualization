@@ -32,7 +32,7 @@ jobs:
 
       - name: Build portable Windows package
         shell: pwsh
-        run: ./build-native.ps1
+        run: ./build-native.ps1 -ForDistribution
 
       - name: Upload unsigned artifact
         uses: actions/upload-artifact@v4
