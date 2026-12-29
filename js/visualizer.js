@@ -4,6 +4,7 @@ import { BackgroundRenderer } from './background.js';
 import { drawVisualModule } from './modules.js';
 import { resolveTimeSignature } from './music.js';
 
+import { sceneCues } from './studio-tools.js';
 import { motions,paintMotion } from './motion-fx.js';
 const GUIDE_THRESHOLD = 10;
 const GRID = 8;
@@ -737,7 +738,7 @@ export class Visualizer {
     if(segment?.scene){
       const {modules,theme,cues}=segment.scene;
       this.state={...original,modules,settings:{...original.settings,...theme},
-        animationCues:[...cues,...original.animationCues.filter(c=>c.params?.studio)]};
+        animationCues:sceneCues(cues,original.animationCues,frame.time)};
     }
     try{this._renderScene(frame,dt,segment)}finally{this.state=original}
   }

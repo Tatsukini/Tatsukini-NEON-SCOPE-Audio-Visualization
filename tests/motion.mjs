@@ -133,6 +133,18 @@ try{
     app.state.exporting=true;
     check('sequence '+errors.join(),v.sequence?.(8).scene.modules[0].type==='particleWave'&&v.sequence(0).scene.modules[0].type==='proSpectrum');
     check('transition',v.sequence(8).fade===1&&v.sequence(9).fade===0);
+    const studio={type:'modfx',id:'origin',time:0,duration:10,params:{studio:true,target:'@stage'},keys:{dx:[{t:0,v:42}]}};
+    const originalCues=app.state.animationCues;
+    app.state.animationCues=[studio];
+    const captured=tools.inspect(tools.capture('film'));
+    app.state.animationCues=[{...studio,keys:{}},{...studio,id:'conflict',keys:{dx:[{t:0,v:99}]}}];
+    const sequence=v.sequence,render=v._renderScene;
+    try{
+      v.sequence=()=>({scene:captured});
+      v._renderScene=()=>check('film scene wins once',v.state.animationCues.length===1&&motions(v.state.animationCues,1).get('@stage').dx===42);
+      v._draw({time:1},0);
+      check('film restores global',v.state===app.state&&app.state.animationCues.length===2);
+    }finally{v.sequence=sequence;v._renderScene=render;app.state.animationCues=originalCues}
     v.setExportMode(true,1280,720,30);await wait(120);
     check('project retained',app.state.modules[0].type==='particleWave');
     v.setExportMode(false);app.state.exporting=false;stop.click();

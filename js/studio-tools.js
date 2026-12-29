@@ -49,6 +49,9 @@ function validate(app,input){
     }
     const keys={};
     if(c.type==='modfx'&&params.studio){
+      // Runtime IDs are regenerated on import. Keep the original identity across captures.
+      const source=params.studioSourceId || c.id;
+      if(typeof source==='string' && safeId.test(source))params.studioSourceId=source;
       for(const [k,frames] of Object.entries(c.keys||{})){
         if(!Object.hasOwn(fields,k)||!Array.isArray(frames)||frames.length>512||
           frames.some(f=>!Number.isFinite(f?.t)||f.t<0||!Number.isFinite(f?.v)))
@@ -60,6 +63,22 @@ function validate(app,input){
   });
   return {format:'neon-scene/1',name:data.name.slice(0,64),modules,theme,cues};
 }
+export function sceneCues(local,project,time){
+  const sources=new Set(), targets=new Set();
+  const scene=local.filter(c=>{
+    if(c.type!=='modfx'||!c.params?.studio)return true;
+    const source=c.params.studioSourceId||c.id;
+    if(source && sources.has(source))return false;
+    if(source)sources.add(source);
+    const t=time-c.time;
+    if(t>=0 && (!c.duration||t<=c.duration))targets.add(c.params.target);
+    return true;
+  });
+  const global=(project||[]).filter(c=>c.type==='modfx'&&c.params?.studio&&
+    !sources.has(c.params.studioSourceId||c.id)&&!targets.has(c.params.target));
+  return [...global,...scene];
+}
+
 export function sceneTools(app,record){
   return {
     inspect:data=>validate(app,data),
