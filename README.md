@@ -210,9 +210,9 @@ node server.mjs
 | 插件公共 API | [`Tatsukini/Tatsukini-Neon-Addon-API`](https://github.com/Tatsukini/Tatsukini-Neon-Addon-API) | 给插件开发用的共享工具箱与注册表：频谱分段、颜色工具、防抖、跨插件注册表 |
 | 插件管理器 | [`Tatsukini/Tatsukini_N-S_Addon_Manager-C`](https://github.com/Tatsukini/Tatsukini_N-S_Addon_Manager-C)（Canary）<br>[`-R`](https://github.com/Tatsukini/Tatsukini_N-S_Addon_Manager-R)（稳定版） | 插件管理器本体。**发布包不再内置**，首次打开 设置 → 插件 点「下载插件管理器」即可 |
 
-### 本轮新插件（仅 Canary + API 3）
+### 离线插件（宿主 API 3）
 
-以下六个插件随本轮发行提供，**仅支持 Canary、API 3**，最低构建见下表；Stable `1228_01` 不支持。发行 ZIP 的 `plugins\` 目录（`aurora` / `scene-market` / `stage-key` / `prism` / `scene-loop` / `ledfx`）可用于离线本地导入；独立 EXE 用户也可从插件市场或 GitHub 安装（见下方入口）。
+下表为开发分支的六个插件版本，支持 Canary 和升级到 API 3 的 Stable。Stable `1228_01` 为 API 1，无法安装。已发布的 1231_01 ZIP 仍保留当时的 Canary 插件版本。发行 ZIP 的 `plugins\` 目录（`aurora` / `scene-market` / `stage-key` / `prism` / `scene-loop` / `ledfx`）可用于离线本地导入；独立 EXE 用户也可从插件市场或 GitHub 安装（见下方入口）。
 
 **安装入口**
 
@@ -223,14 +223,14 @@ node server.mjs
 
 | 插件 | 版本 | 最低构建 | 权限 | 说明 / 仓库 |
 | --- | --- | --- | --- | --- |
-| 频谱极光 Aurora | 1.0.0 | 1228_01 | `modules` | 可调 GLSL 频谱极光模块；需 WebGL 2 · [`Tatsukini/Tatsukini-Neon-Aurora`](https://github.com/Tatsukini/Tatsukini-Neon-Aurora) |
-| 场景市场 Scene Market | 1.0.0 | 1228_01 | `network`, `storage` | 场景库：应用 / 导入 / 导出场景，从 GitHub 仓库安装场景；应用会替换布局、主题与动作 · [`Tatsukini/Tatsukini-Neon-Scene-Market`](https://github.com/Tatsukini/Tatsukini-Neon-Scene-Market) |
-| OBS 绿幕 Stage Key | 1.0.0 | 1228_01 | — | 独立舞台窗口的纯绿幕输出与窗口置顶；配合 OBS 抠像 · [`Tatsukini/Tatsukini-Neon-Stage-Key`](https://github.com/Tatsukini/Tatsukini-Neon-Stage-Key) |
-| 棱镜万花筒 Prism | 1.0.0 | 1228_01 | `modules` | GLSL 棱镜 / 花瓣万花筒，响应频谱与低频；需 WebGL 2 · [`Tatsukini/Tatsukini-Neon-Prism`](https://github.com/Tatsukini/Tatsukini-Neon-Prism) · 离线见 ZIP `plugins\prism` |
-| 本地场景轮播 Scene Loop | 1.1.0 | 1229_02 | `storage` | 本地场景队列：按秒 / 按拍、收藏、随机不重复、淡黑、无损预览与导出、停止恢复；场景 v1 上限 512 KB · [`Tatsukini/Tatsukini-Neon-Scene-Loop`](https://github.com/Tatsukini/Tatsukini-Neon-Scene-Loop) · 离线见 ZIP `plugins\scene-loop` |
-| LedFx 灯光联动 | 1.0.0 | 1229_02 | `network` | 可选外设联动：手动填写可信 LedFx 地址，播放 / 暂停触发场景；默认断开、不扫描设备、导出中不发指令；仅模拟验证 · [`Tatsukini/Tatsukini-Neon-LedFx`](https://github.com/Tatsukini/Tatsukini-Neon-LedFx) · 离线见 ZIP `plugins\ledfx` |
+| 频谱极光 Aurora | 1.0.1 | 1228_01 | `modules` | 可调 GLSL 频谱极光模块；需 WebGL 2 · [`Tatsukini/Tatsukini-Neon-Aurora`](https://github.com/Tatsukini/Tatsukini-Neon-Aurora) |
+| 场景市场 Scene Market | 1.0.1 | 1228_01 | `network`, `storage` | 场景库：应用 / 导入 / 导出场景，从 GitHub 仓库安装场景；应用会替换布局、主题与动作 · [`Tatsukini/Tatsukini-Neon-Scene-Market`](https://github.com/Tatsukini/Tatsukini-Neon-Scene-Market) |
+| OBS 绿幕 Stage Key | 1.0.1 | 1228_01 | — | 独立舞台窗口的纯绿幕输出与窗口置顶；配合 OBS 抠像 · [`Tatsukini/Tatsukini-Neon-Stage-Key`](https://github.com/Tatsukini/Tatsukini-Neon-Stage-Key) |
+| 棱镜万花筒 Prism | 1.0.1 | 1228_01 | `modules` | GLSL 棱镜 / 花瓣万花筒，响应频谱与低频；需 WebGL 2 · [`Tatsukini/Tatsukini-Neon-Prism`](https://github.com/Tatsukini/Tatsukini-Neon-Prism) · 离线见 ZIP `plugins\prism` |
+| 本地场景轮播 Scene Loop | 1.1.1 | 1229_02 | `storage` | 本地场景队列：按秒 / 按拍、收藏、随机不重复、淡黑、无损预览与导出、停止恢复；场景 v1 上限 512 KB · [`Tatsukini/Tatsukini-Neon-Scene-Loop`](https://github.com/Tatsukini/Tatsukini-Neon-Scene-Loop) · 离线见 ZIP `plugins\scene-loop` |
+| LedFx 灯光联动 | 1.0.1 | 1229_02 | `network` | 可选外设联动：手动填写可信 LedFx 地址，播放 / 暂停触发场景；默认断开、不扫描设备、导出中不发指令；仅模拟验证 · [`Tatsukini/Tatsukini-Neon-LedFx`](https://github.com/Tatsukini/Tatsukini-Neon-LedFx) · 离线见 ZIP `plugins\ledfx` |
 
-> Prism / Scene Loop / LedFx 的独立仓库随本轮发布创建；发布上线前可先用发行 ZIP 的 `plugins\` 目录离线导入。
+> 独立仓库已上线。新插件版本见各仓库的 Releases。历史标签及未发行记录见[缺口清单](docs/HISTORICAL_TAGS.md)。
 
 > 本地插件导入后仍需通过宿主校验：频道仅 `canary`、`apiVersion` 3、最低构建满足 1228_01 / 1229_02、并声明所需能力（如 `shader.register` / `scene.apply` / `stage.output`）。LedFx 默认不连接任何设备；Scene Market 需要网络权限，只在用户主动填写仓库 / 导入时联网。
 
@@ -338,7 +338,7 @@ Canary 具备稳定版的全部工作台能力，并先行接收新功能；完�
 - **场景轮播**：按拍模式使用全曲固定 BPM 与首拍偏移，变速曲可能漂移；场景 v1 上限 512 KB / 80 模块 / 80 动作；换音轨、重载插件或重启后需重新开始；普通模式会替换布局与动作，请先保存工程；无损轮播导出未做长时间 4K 编码验证。
 - **LedFx**：仅用模拟响应验证，未连接真实灯具；需要 LedFx 的 Scenes API 且允许应用访问；只接受 `http(s)://主机:端口` 形式的可信地址，不扫描设备、不自动连接。
 - **摄像头**：原生 WebView2 的真实摄像头权限与采集尚未实测（本机检测到 EMEET 摄像头，但未做真实权限点击）；当前仅在隔离浏览器用模拟视频设备验证；文件 / 摄像头背景不写入工程，重开需重新选择。
-- **新插件**：Aurora / Scene Market / Stage Key / Prism / Scene Loop / LedFx 仅支持 Canary + API 3；LedFx 需 `network`、Scene Market 需 `network,storage`；Scene Loop 等场景数据受宿主存储上限约束。
+- **新插件**：Aurora / Scene Market / Stage Key / Prism / Scene Loop / LedFx 需要宿主 API 3；LedFx 需 `network`、Scene Market 需 `network,storage`；Scene Loop 等场景数据受宿主存储上限约束。
 
 ---
 

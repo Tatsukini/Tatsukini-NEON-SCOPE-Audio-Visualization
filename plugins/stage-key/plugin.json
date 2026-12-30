@@ -1,7 +1,7 @@
 {
   "id": "tatsukini-neon-stage-key",
   "name": "Tatsukini-Neon-Stage-Key",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 3,
   "entry": "index.js",
   "description": "OBS 独立绿幕舞台与置顶",
@@ -9,12 +9,14 @@
   "repository": "https://github.com/Tatsukini/Tatsukini-Neon-Stage-Key",
   "compatibility": {
     "channels": [
-      "canary"
+      "canary",
+      "stable"
     ],
     "minVersion": "0.1.4",
     "minBuild": "1228_01",
     "requires": [
       "stage.output"
     ]
-  }
+  },
+  "license": "AGPL-3.0-or-later"
 }

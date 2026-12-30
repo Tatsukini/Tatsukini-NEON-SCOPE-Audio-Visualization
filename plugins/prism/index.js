@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Tatsukini
+// SPDX-License-Identifier: AGPL-3.0-or-later
 export function activate({registerShader}) {
   registerShader({
     id:'bloom', name:'棱镜万花筒', code:'GLSL · PRISM', w:480, h:360,

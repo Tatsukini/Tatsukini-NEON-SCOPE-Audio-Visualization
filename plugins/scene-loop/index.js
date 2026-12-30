@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Tatsukini
+// SPDX-License-Identifier: AGPL-3.0-or-later
 export function activate({scenes,storage,audio,stage,hooks,registerSettingsPanel}) {
   let queue=storage.get('queue',[]), run=null, backup=null, pending=false;
   let render=()=>{}, message='先添加两个布局，再开始播放。';

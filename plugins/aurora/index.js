@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Tatsukini
+// SPDX-License-Identifier: AGPL-3.0-or-later
 export function activate(ctx){
   ctx.registerShader({
     id:'ribbons',name:'频谱极光',code:'GLSL · AURORA',w:480,h:270,

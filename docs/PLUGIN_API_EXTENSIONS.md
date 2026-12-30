@@ -106,11 +106,11 @@ context.timeline.removeGenerated(); // 移除本插件生成的所有 cue；返�
 - B4（Section Markers v1.0.1，2026-12-24）：真实 GitHub 安装；demo 4:42 自动分段 → 14 段（intro / build / drop / chorus / verse / breakdown / outro）；改标签、播放头分段、生成/清除动画均通过；截图确认顶部段落轨道、当前段徽标与「段落时间轴」模块；无异常。
 - 回归：suite 22/22、edge 8/8、features 5/5。
 
-## 6. 后续 / 尚未做（Batch 3 剩余）
+## 6. 历史计划（2026-12-22）
 
-- **D1** 透明 / 绿幕舞台窗口、**D5** 场景 / 预设市场、**A5** 视频 / 摄像头背景。
+- 后续已加入独立绿幕舞台、场景市场、视频与摄像头背景。详见 [1227 开发记录](CANARY_1227.md)。
 - 宿主 `audio.analysis.sections` 仍未提供；**B4 Section Markers 已用 `drops / buildUps / energy` 在插件里自行推导**，目前不需要宿主字段。若以后多个插件要共享同一份段落数据，再提升为宿主字段。
 - 音频分析是纯 JS 单线程（约 100ms/4:42）；超长曲目（>15 分钟）可能到几百毫秒，后续可做 Worker。
 - 多段自动写 cue 的交互式预览 / 按段落切预设（Section Markers 目前只做段落边界动画）留给 D5 / 后续。
 
-> 协议正本（`PLUGIN_SPEC.md`，主仓库与插件管理器仓库同一份）已于 2026-12-24 同步本页新增字段；两边如有出入，以 `PLUGIN_SPEC.md` 的 API 字段表为准。
+> 协议正本（以主程序对应版本的 `PLUGIN_SPEC.md` 为准，管理器仓库保留历史副本）已于 2026-12-24 同步本页新增字段；两边如有出入，以 `PLUGIN_SPEC.md` 的 API 字段表为准。

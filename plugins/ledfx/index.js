@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Tatsukini
+// SPDX-License-Identifier: AGPL-3.0-or-later
 export function activate({audio,stage,net,hooks,registerSettingsPanel}){
   let active=null,last=false,busy=false,status=()=>{};
   async function trigger(id){

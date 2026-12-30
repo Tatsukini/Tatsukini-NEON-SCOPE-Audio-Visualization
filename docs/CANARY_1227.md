@@ -7,7 +7,7 @@
 - 在模块库添加「粒子波场」，用列数和波峰高度调整密度与振幅。透视使用 Canvas 2D，不依赖 WebGL。
 - 设置 → 背景 → 视频。选择本地视频或手动启动摄像头。切换背景、按停止或关闭应用会释放视频源。文件和摄像头不会写入工程，重新打开时需重新选择。视频使用自己的播放时钟，静音只影响监听。导出的声音仍取主音轨，不提供离线逐帧寻址同步。
 - 设置 → 背景 → MilkDrop。提供极光环、洋流和自定义数值，按输出画布的 25%、50% 或 100% 渲染。支持 .milk 的 zoom、rot、warp、wave_r/g/b/a、wave_mode、decay、wave_scale 和部分旧键。不会执行文件里的公式、脚本或着色器。WebGL 2 不可用时显示提示并回退。引擎为 Butterchurn 2.6.7，MIT 许可见根目录 BUTTERCHURN-LICENSE.txt。
-- 从插件设置中分别导入 plugins/stage-key、plugins/scene-market、plugins/aurora 文件夹。打开「在主舞台打开插件控制面板」后可切换 OBS 绿幕、安装或应用场景。极光需从模块库添加。三个插件尚未向外发布。
+- 从插件设置中分别导入 plugins/stage-key、plugins/scene-market、plugins/aurora 文件夹。打开「在主舞台打开插件控制面板」后可切换 OBS 绿幕、安装或应用场景。极光需从模块库添加。当时三个插件尚未发布，现已提供独立仓库，见 README。
 
 ## 验证记录
 

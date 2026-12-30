@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Tatsukini
+// SPDX-License-Identifier: AGPL-3.0-or-later
 let reset;
 export function activate(ctx){
   reset=()=>ctx.setStageOutput({});

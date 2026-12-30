@@ -1,3 +1,5 @@
+// Copyright (C) 2026 Tatsukini
+// SPDX-License-Identifier: AGPL-3.0-or-later
 export function activate({scenes,registerSettingsPanel,storage}){
   const list=()=>storage.get('scenes',[]);
   const save=items=>storage.set('scenes',items);

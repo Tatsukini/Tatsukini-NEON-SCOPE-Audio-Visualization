@@ -1,7 +1,7 @@
 {
   "id": "tatsukini-neon-prism",
   "name": "Tatsukini-Neon-Prism",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 3,
   "entry": "index.js",
   "description": "棱镜万花筒 · 频谱花瓣与低频脉冲",
@@ -10,12 +10,15 @@
   ],
   "compatibility": {
     "channels": [
-      "canary"
+      "canary",
+      "stable"
     ],
     "minVersion": "0.1.4",
     "minBuild": "1228_01",
     "requires": [
       "shader.register"
     ]
-  }
+  },
+  "repository": "https://github.com/Tatsukini/Tatsukini-Neon-Prism",
+  "license": "AGPL-3.0-or-later"
 }

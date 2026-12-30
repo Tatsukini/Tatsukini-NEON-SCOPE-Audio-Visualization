@@ -2,6 +2,17 @@
 // 远程模式：标准 /v1/market/* 接口
 // 本地聚合：已安装与曾安装插件的 GitHub / npm 来源
 
+import { APP_CHANNEL_KIND } from './core.js';
+
+export function marketSourceAllowed(source, channel = APP_CHANNEL_KIND) {
+  const key = String(source).trim().toLowerCase();
+  if (key === 'github:tatsukini/tatsukini-neon-addon-api') return channel === 'canary';
+  if (key === 'github:tatsukini/tatsukini-neon-addon-api-r') return channel === 'stable';
+  if (key.startsWith('github:tatsukini/tatsukini_n-s_addon_manager-'))
+    return key.endsWith(channel === 'stable' ? '-r' : '-c');
+  return true;
+}
+
 const DEFAULT_TIMEOUT = 15000;
 
 function normalizeBase(base) {
@@ -61,7 +72,7 @@ export function collectMarketSources(records, history = []) {
   const map = new Map();
   for (const record of [...(records || []), ...(history || [])]) {
     const source = String(record?.source || '');
-    if (!source || source.startsWith('local:')) continue;
+    if (!source || source.startsWith('local:') || !marketSourceAllowed(source)) continue;
     if (map.has(source)) continue;
     map.set(source, {
       id: record.id || source,
@@ -93,10 +104,12 @@ export async function aggregateLocalMarket(sources, { onError } = {}) {
           const version = String(release.tag_name || '').replace(/^v/i, '');
           if (!version || seen.has(version)) continue;
           seen.add(version);
+          if (release.draft || release.prerelease) continue;
           entry.versions.push({ version, tag: release.tag_name, source: item.source, publishedAt: release.published_at || '' });
         }
         for (const tag of tags || []) {
           const version = String(tag.name || '').replace(/^v/i, '');
+          if (!/^\d+(?:\.\d+){1,3}$/.test(version)) continue;
           if (!version || seen.has(version)) continue;
           seen.add(version);
           entry.versions.push({ version, tag: tag.name, source: item.source });
@@ -141,7 +154,7 @@ export async function collectAuthorSources(author) {
   const out = [];
   const seen = new Set();
   const push = (item) => {
-    if (!item?.source || seen.has(item.source)) return;
+    if (!item?.source || !marketSourceAllowed(item.source) || seen.has(item.source)) return;
     seen.add(item.source);
     out.push(item);
   };
@@ -152,7 +165,7 @@ export async function collectAuthorSources(author) {
       const name = String(repo.name || '');
       const desc = String(repo.description || '').toLowerCase();
       // 排除应用本体仓库（NEON//SCOPE 主程序与其 Canary 分支）
-      const isApplication = /neon[\\s_-]?scope|audio[-\\s]?visualization/i.test(name) || desc.includes('audio visualizer');
+      const isApplication = /neon[\s_-]?scope(?:[-_](?:audio|atlas)|$)|audio[-\s]?visualization/i.test(name) || desc.includes('audio visualizer');
       if (isApplication) continue;
       // 插件仓库：名称以 Tatsukini-Neon- 开头，或描述里写明插件
       const looksPlugin = /^tatsukini-neon-/i.test(name) || desc.includes('neon//scope 插件') || desc.includes('neon//scope plugin');
@@ -164,7 +177,7 @@ export async function collectAuthorSources(author) {
     const search = await getJson(`https://registry.npmjs.org/-/v1/search?text=maintainer:${encodeURIComponent(author)}&size=100`);
     for (const item of search?.objects || []) {
       const pkg = item?.package;
-      if (!pkg?.name) continue;
+      if (!/^tatsukini-neon-.+/i.test(pkg?.name || '')) continue;
       push({ id: pkg.name, name: pkg.name, source: `pnpm:${pkg.name}`, version: pkg.version || '' });
     }
   } catch { /* 忽略 npm 失败 */ }
