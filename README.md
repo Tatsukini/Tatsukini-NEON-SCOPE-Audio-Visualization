@@ -2,7 +2,7 @@
 
 **前沿测试频道 · 功能最先落地 · 不保证稳定**
 
-[![Canary build](https://img.shields.io/badge/canary-V0.1.4__Alpha__Canary__1229__02-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.1.4_Alpha_Canary_1229_02)
+[![Canary build](https://img.shields.io/badge/canary-V0.1.4__Alpha__Canary__1230__01-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.1.4_Alpha_Canary_1230_01)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-1f6feb)](LICENSE)
 [![Stable channel](https://img.shields.io/badge/stable-V0.1.4__Stable__1228__01-6e7681)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization)
 
@@ -13,7 +13,7 @@
 
 Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；差别只在发布节奏与验收强度。本仓库的 Release 说明均由该轮开发对话的实际改动汇总而成，涉及界面的版本会附上对应的测试截图。
 
-> **1229_02 新功能入口**
+> **功能入口（1229_02 基线）**
 > 高级动画工作室 → [`docs/CANARY_1229_02.md`](docs/CANARY_1229_02.md) · 镜像频谱 / 棱镜 / 场景轮播 → [`docs/CANARY_1229.md`](docs/CANARY_1229.md) · 1228_01 的粒子波场 / 视频与摄像头 / MilkDrop / GLSL / 场景 API → [`docs/CANARY_1227.md`](docs/CANARY_1227.md)。插件 API 扩展见 [`docs/PLUGIN_API_EXTENSIONS.md`](docs/PLUGIN_API_EXTENSIONS.md)。
 
 ---
@@ -53,16 +53,23 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 
 | 项目 | 值 |
 | --- | --- |
-| 构建号 | `V0.1.4_Alpha_Canary_1229_02` |
+| 构建号 | `V0.1.4_Alpha_Canary_1230_01` |
 | 通道 | Canary / Alpha |
-| 基于 | `V0.1.4_Alpha_Canary_1228_01`（上一次 Canary 正式发行；`1229_01` 为中间开发版，不单独发布，改动已包含在 1229_02） |
-| 构建日期 | 2026-12-29 |
+| 基于 | `V0.1.4_Alpha_Canary_1229_02`（上一次 Canary 正式发行；本轮为自动存档回退修复与原生窗口 / 动画生命周期回归测试） |
+| 构建日期 | 2026-12-30 |
 | 发行日期 | 2026-12-30 |
 | 稳定版基线 | `V0.1.4_Stable_1228_01`（2026-12-27 发布；本轮 Stable 未改动） |
 | 许可 | AGPL-3.0-or-later（见 [LICENSE](LICENSE)、[NOTICE](NOTICE)） |
 | 可执行文件 | `dist\NEON-SCOPE.exe`、`NEON-SCOPE-win64.zip`（发行 ZIP 含 `plugins\` 离线插件目录） |
 
-### 本轮改动（1228_01 → 1229_02 累积）
+### 本轮改动（1230_01）
+
+- **自动存档回退**：主自动存档写入失败（磁盘空间不足、无权限等 IO 错误）时，自动重试到恢复位置，并保留上一份完整自动存档；恢复位置可由 `NEON_AUTOSAVE_RECOVERY`（绝对路径）指定，未指定时默认使用 EXE 所在目录或应用数据根目录下的 `AutosaveRecovery\<hash>\autosave.NEON`。读取时优先选择较新的完整存档；不硬编码任何盘符。
+- **写入保护**：先写唯一临时文件并校验非空，再替换目标文件；失败时保持待保存状态以便下次重试；退出自动存档失败会带原因提示，不再假成功；删除自动存档时同时清理恢复副本。
+- **原生回归**：新增 `STUDIO_SMOKE` 原生自动化（仅测试构建，不进入发行包）：模拟主存档写入失败 → 回退 → 读取 → 保护原文件；顶部「动画」菜单打开高级动画工作室、同进程关闭并重开、跨窗口写回、撤销 / 重做。
+- **实测边界**：真实摄像头权限与采集仍未验证（本机检测到 EMEET 摄像头，但未做真实权限点击）；其余原生回归项由 Codex 在原生 EXE 中实测通过。
+
+### 1229_02 功能基线（1228_01 → 1229_02）
 
 > 更早的 1202_38 → 1222_04 改动（插件 API 3 分析 / 时间轴写入、Beat Grid / Drop Trigger / Section Markers、模块化、封面配色、导出画幅 / 批量等）保留在 [`CHANGELOG.md`](CHANGELOG.md)。
 
@@ -88,24 +95,27 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 - **粒子波场**模块（列数 / 波峰高度）；**视频 / 摄像头背景**（文件与摄像头不写入工程，重开需重选；导出声音仍取主音轨）；**MilkDrop 背景**与 **GLSL 着色器模块**；**独立绿幕 / 舞台置顶**（Stage Key）。
 - **场景 API**（`scene.apply` / `scene.capture` / `scene.github`）与场景市场；插件安装按频道、构建、API 版本与能力校验；市场版本固定到具体 tag / commit；插件运行时权限校验。
 
-### 测试重点（1229_02）
+### 测试重点（1230_01）
 
-1. **高级动画工作室**：原生独立窗口打开、目标列表（整个舞台 / 背景 / 各模块）、模块透视翻入（起点 Y 轴 -78°、3 秒；1.5 秒插值 -39°）、中间关键帧、背景粒子预设写回、撤销 / 重做、无音频预览、工程保存与导出渲染（原生顶部菜单点击与同进程关窗重开待补测）。
-2. **场景轮播 1.1**：至少两个布局入队；按秒 / 按拍切换；收藏 / 仅收藏 / 随机不重复；淡黑过渡；无损预览与导出中保持轮播；停止与恢复；场景自身高级动画 vs 工程级动画优先级。
-3. **频谱 / 粒子 / Prism**：高级频谱低频居中 / 高频居中 / 倒影、自定义频段、A/C 加权与渐变像素校验；粒子波场与 Prism 渲染；WebGL 2 不可用时的回退 / 提示。
-4. **MilkDrop**：余烬 / 潮池 / 虹膜预设切换；数值参数读取；GLSL 编译失败回退；视频 / 摄像头 / 绿幕舞台。
-5. **新插件导入与兼容**：Aurora / Scene Market / Stage Key / Prism / Scene Loop / LedFx 本地导入；频道（仅 Canary）、最低构建（1228_01 / 1229_02）、API 3 与权限校验；场景市场 mock GitHub 与格式拒绝；LedFx mock 响应、默认断开。
-6. **回归**：`node tests/suite.mjs` 22/22、`edge.mjs` 8/8、`features.mjs` 5/5；`studio.mjs`、`motion.mjs`、`prism.mjs` 全部通过；新增动画 / 联动测试 36/36（Codex 侧记录，DSH 独立复跑 exit 0）。
-7. **未实测 / 手动复核**：真实摄像头权限与采集、真实 LedFx 灯具、长时间 4K 编码、原生顶部菜单点击与同进程关窗重开、低端 GPU 下镜像 / 倒影 / Prism 帧率。
+1. **自动存档回退**：模拟主位置写入失败（磁盘满 / 权限）→ 重试 recovery → 读取最新的完整存档；原自动存档不被破坏；两处都失败时保持 dirty 并在退出时给出原因；`NEON_AUTOSAVE_RECOVERY` 覆盖生效；删除自动存档时清理恢复副本。
+2. **原生回归（STUDIO_SMOKE）**：原生存档回退 / 读取 / 原文件保护；顶部「动画」菜单打开高级动画工作室、同进程关闭并重开、跨窗口写回、撤销 / 重做。
+3. **高级动画工作室**：原生独立窗口打开、目标列表（整个舞台 / 背景 / 各模块）、模块透视翻入（起点 Y 轴 -78°、3 秒；1.5 秒插值 -39°）、中间关键帧、背景粒子预设写回、撤销 / 重做、无音频预览、工程保存与导出渲染。
+4. **场景轮播 1.1**：至少两个布局入队；按秒 / 按拍切换；收藏 / 仅收藏 / 随机不重复；淡黑过渡；无损预览与导出中保持轮播；停止与恢复；场景自身高级动画 vs 工程级动画优先级。
+5. **频谱 / 粒子 / Prism / MilkDrop**：高级频谱镜像 / 倒影、自定义频段、A/C 加权与渐变像素校验；粒子波场 / Prism / MilkDrop 新预设；WebGL 2 不可用回退；GLSL 编译失败回退；视频 / 摄像头 / 绿幕舞台。
+6. **新插件导入与兼容**：Aurora / Scene Market / Stage Key / Prism / Scene Loop / LedFx 本地导入；频道（仅 Canary）、最低构建（1228_01 / 1229_02）、API 3 与权限校验；场景市场 mock GitHub 与格式拒绝；LedFx mock 响应、默认断开。
+7. **回归**：`node tests/suite.mjs` 22/22、`edge.mjs` 8/8、`features.mjs` 5/5；`studio.mjs`、`motion.mjs`、`prism.mjs` 全部通过；`tests/autosave-fallback.mjs`、`tests/scene-priority.mjs` 通过；新增动画 / 联动测试 36/36（Codex 侧记录，DSH 独立复跑 exit 0）。
+8. **未实测 / 手动复核**：真实摄像头权限与采集、真实 LedFx 灯具、长时间 4K 编码、低端 GPU 下镜像 / 倒影 / Prism 帧率。
 
 ### 回归清单
 
 - [x] headless：suite 22/22、edge 8/8、features 5/5、studio / motion / prism 全部 exit 0
+- [x] autosave-fallback / scene-priority 单元测试通过；模拟磁盘不足回退与失败保持 dirty 状态
+- [x] 原生回归（Codex）：自动存档回退 / 读取 / 原文件保护；顶部动画菜单、独立窗口、同进程关窗重开、跨窗口写回、撤销 / 重做
 - [x] 动画面板：目标列表、预设写回主窗口时间轴、关键帧 / 撤销 / 重做（Codex 原生窗口实测；DSH 浏览器 ?motion=1 跨窗口复核）
 - [x] 场景轮播 1.1：按秒 / 拍、收藏、随机、淡黑、无损导出、停止恢复、场景动画与工程动画
 - [x] 高级频谱镜像 / 倒影 / 自定义频段 / A/C 加权 / 渐变；Prism / 粒子波场 / MilkDrop 新预设
 - [x] 新插件本地导入与频道 / 构建 / API / 权限校验；LedFx mock；场景市场 mock
-- [ ] 手动：原生顶部菜单打开动画面板、同进程关闭重开窗口；真实摄像头权限与采集
+- [ ] 手动：真实摄像头权限与采集（本机检测到 EMEET 摄像头，尚未真实点击权限）
 - [ ] 手动：真实 LedFx 灯具联动；长时间 4K 编码；低端 GPU 下动效 / Prism 帧率
 - [ ] 手动：旧 `.NEON` 工程（2612 / 1202_37）载入后模块、动画、MIDI、音频齐全
 
@@ -306,10 +316,11 @@ Canary 具备稳定版的全部工作台能力，并先行接收新功能；完�
 - MIDI 仅驱动可视化，不参与音频合成或分析。
 - Canary 构建间的存档、设置与键位可能变化；跨构建异常请先清空应用数据目录再复测。
 - 未签名构建在签名启用前仍可能触发 SmartScreen 提示。
+- **自动存档回退**：主位置写失败时尝试恢复位置（`NEON_AUTOSAVE_RECOVERY` 或 EXE / 数据根目录的 `AutosaveRecovery\`）；若两处都失败，会保持未保存状态、退出时提示原因并阻止“假成功”，不会覆盖上一份完整存档；请确保至少一个存档位置有足够空间。恢复副本会优先于较旧的正常自动存档被读取；如在恢复后恢复了正常写入，建议手动另存一次并确认文件位置。
 - **高级动画工作室**：3D 为 WebGL 2 空间透视投影，不支持三维模型导入；独立窗口预览约 10 FPS，仅用于定位，成片按导出帧率渲染；WebGL 2 不可用时回退 2D（透视 / 3D 效果失效）；旧版纯文本动画脚本不保留高级参数。
 - **场景轮播**：按拍模式使用全曲固定 BPM 与首拍偏移，变速曲可能漂移；场景 v1 上限 512 KB / 80 模块 / 80 动作；换音轨、重载插件或重启后需重新开始；普通模式会替换布局与动作，请先保存工程；无损轮播导出未做长时间 4K 编码验证。
 - **LedFx**：仅用模拟响应验证，未连接真实灯具；需要 LedFx 的 Scenes API 且允许应用访问；只接受 `http(s)://主机:端口` 形式的可信地址，不扫描设备、不自动连接。
-- **摄像头**：原生 WebView2 的真实摄像头权限与采集尚未实测；当前仅在隔离浏览器用模拟视频设备验证；文件 / 摄像头背景不写入工程，重开需重新选择。
+- **摄像头**：原生 WebView2 的真实摄像头权限与采集尚未实测（本机检测到 EMEET 摄像头，但未做真实权限点击）；当前仅在隔离浏览器用模拟视频设备验证；文件 / 摄像头背景不写入工程，重开需重新选择。
 - **新插件**：Aurora / Scene Market / Stage Key / Prism / Scene Loop / LedFx 仅支持 Canary + API 3；LedFx 需 `network`、Scene Market 需 `network,storage`；Scene Loop 等场景数据受宿主存储上限约束。
 
 ---
