@@ -68,7 +68,7 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 - **导出高负载保护与诚实估时**：4K 120 / HDR10 等重负载导出增加参考机估时、目标大小估算与确认弹窗（超过 3 秒）；导出范围新增「前 3 秒（快速预检）」；4K 警告明确建议先短片段预检、长片用 4K30 SDR。参考机实测 1080p60 完整 97s 约 9 分钟、4K60 10s 约 2.5 分钟；4K120/HDR 长片仍不适合实时录屏，不作可达承诺。
 - **旧存档导出设置归一**：导入旧 `.NEON` 时，fps 仅接受 24/30/60/120（如 100 → 60）；Hi-Res 冲突时优先 Hi-Res、关闭伪 Dolby、修正 MKV / HEVC / 24bit / 96kHz；`OC-Kageryu-Hina-1228-1.NEON` 导入后实测 `fps=60、audioCodec=flac、fakeDolby=false、bitDepth=24、sampleRate=96000`。
 - **历史 Release 与文档**：补齐 1220_01–02、1222_01–03 共 5 个历史源码发行说明（无独立可执行资产）；1215 及更早仅 tag 的历史构建不补资产；`1229_01` / `1227_01` 保持「中间开发版 / 本地体验版」说明。`tests/video-hires.mjs` 覆盖旧档归一、4K 守卫与 SDR / HDR10 的 FLAC 校验。
-- **实测边界**：Node 与 headless 浏览器已对 SDR / HDR10 的 FLAC 做 ffprobe 实测；原生版已编译通过，但原生启动复测被自动审批拦截，原生 FLAC 运行路径仍需放行后复核；真实摄像头权限与采集、真实 LedFx 灯具、长时间 4K 编码仍未实测。1230_01 的自动存档回退与原生回归修复全部保留。
+- **实测边界**：Node 与 headless 浏览器已对 SDR / HDR10 的 FLAC 做 ffprobe 实测；原生 QA 构建 `qa-1230-02` 已启动，`tests/video-hires.mjs` 经 `NEON_TEST_ORIGIN` 直连原生 `/api/convert`、`/api/hdr-transcode` 验证 SDR / HDR10 FLAC 通过；原生 WebView 界面内的完整导出与 4K 确认弹窗仍建议人工复核；真实摄像头权限与采集、真实 LedFx 灯具、长时间 4K 编码仍未实测。1230_01 的自动存档回退与原生回归修复全部保留。
 
 ### 1229_02 功能基线（1228_01 → 1229_02）
 
@@ -119,7 +119,8 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 - [x] 1230_02：SDR 1080p60 与 HDR10 1080p30 的 Hi-Res 实测 ffprobe（flac / s32 / 96000 / 24bit；HDR 元数据正确）
 - [x] 1230_02：4K120/HDR 估时、警告与高负载确认；前 3 秒（快速预检）入口；`tests/video-hires.mjs` 通过
 - [x] 1230_02：完整 97s 1080p60 HEVC MKV + Hi-Res 全程导出复测（FLAC 24bit/96kHz）
-- [ ] 待放行：原生 EXE 启动并复测 Hi-Res / 4K 保护（当前仅编译通过；自动审批拦截）
+- [x] 1230_02：原生 QA EXE（`T:\NEON\qa-1230-02`）启动；`NEON_TEST_ORIGIN=http://127.0.0.1:17321/ node tests/video-hires.mjs` 验证原生 `/api/convert`、`/api/hdr-transcode` 的 SDR / HDR10 FLAC 通过
+- [ ] 手动：原生 WebView 界面内的 Hi-Res 完整导出与 4K 确认弹窗（原生服务端转码已验证，界面路径待人工复核）
 - [ ] 手动：真实摄像头权限与采集（本机检测到 EMEET 摄像头，尚未真实点击权限）
 - [ ] 手动：真实 LedFx 灯具联动；长时间 4K 编码；低端 GPU 下动效 / Prism 帧率
 - [ ] 手动：旧 `.NEON` 工程（2612 / 1202_37）载入后模块、动画、MIDI、音频齐全
