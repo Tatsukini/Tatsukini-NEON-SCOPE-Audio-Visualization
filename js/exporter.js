@@ -184,6 +184,18 @@ function bytesLabel(bytes) {
   return `${value >= 100 || index === 0 ? Math.round(value) : value.toFixed(1)} ${units[index]}`;
 }
 
+export function videoOutputName(name, hdr) {
+  const base = sanitizeFilename(name);
+  return hdr && !/-hdr10$/i.test(base) ? base + '-hdr10' : base;
+}
+
+export function videoConversionNote(container, codec, hdr, hires, original) {
+  const video = hdr ? 'HDR10 · HEVC 10 bit · PQ'
+    : container.toUpperCase() + ' / ' + codec.toUpperCase() + ' 已由本机 FFmpeg 转码';
+  if (hires) return video + ' · Hi-Res · FLAC 24bit/96kHz';
+  return video + (original ? '（使用源音频）' : '');
+}
+
 export function sanitizeFilename(name) {
   return String(name || 'neon-scope')
     .replace(/[\\/:*?"<>|]+/g, '-')
@@ -770,7 +782,7 @@ export class VideoExporter {
       const logId = newLogId();
       const headers = {
         'Content-Type': 'video/webm',
-        'X-Output-Name': encodeURIComponent(filename),
+        'X-Output-Name': encodeURIComponent(videoOutputName(filename, this._hdrMode)),
         'X-Container': container,
         'X-Codec': codec,
         'X-Encoder': encoderPref,
@@ -851,7 +863,7 @@ export class VideoExporter {
         if (bytes.byteLength < 1024) throw new Error('转码服务返回了空文件');
         outBlob = new Blob([bytes], { type: res.headers.get('content-type') || 'application/octet-stream' });
         ext = container;
-        convertedNote = `${container.toUpperCase()} / ${codec.toUpperCase()} 已由本机 FFmpeg 转码${useOriginalAudio ? '（原始音轨）' : ''}`;
+        convertedNote = videoConversionNote(container, codec, this._hdrMode, this._hiresMode, useOriginalAudio);
       } catch (err) {
         if (!this.cancelled && err?.name === 'AbortError') {
           this.active = false;
@@ -887,7 +899,7 @@ export class VideoExporter {
     this.active = false;
     return {
       blob: outBlob,
-      filename: `${sanitizeFilename(filename)}.${ext}`,
+      filename: `${videoOutputName(filename, this._hdrMode)}.${ext}`,
       note: convertedNote,
       duration,
       width,
