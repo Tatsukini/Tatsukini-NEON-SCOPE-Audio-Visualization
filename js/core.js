@@ -6,9 +6,13 @@ export const APP_BUILD = '1231_01';
 // 自用 / dev 构建自带插件管理器；发布给用户的包由 build-native.ps1 -ForDistribution
 // 把它改成 false，程序本体不再带管理器，改由设置页下载。
 export const APP_ADDON_MANAGER_BUNDLED = true;
-export const APP_CHANNEL_KIND = 'canary';
+export const APP_CHANNEL_KIND = APP_CHANNEL === 'Stable' ? 'stable' : 'canary';
 export const APP_VERSION_TAG = `V${APP_VERSION}_${APP_CHANNEL}_${APP_BUILD}`;
-export const APP_RELEASE_REPO = 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary';
+export const RELEASE_REPOS = Object.freeze({
+  stable: 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization',
+  canary: 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary',
+});
+export const APP_RELEASE_REPO = RELEASE_REPOS[APP_CHANNEL_KIND];
 
 export const STAGE_W = 1920;
 export const STAGE_H = 1080;
@@ -748,7 +752,7 @@ milkStyle:'halo', milkQuality:'0.5', milkValues:{},
   profiler: false,
   restoreAutosave: false,
   autoUpdate: false,
-  updateChannel: 'canary',
+  updateChannel: APP_CHANNEL_KIND,
   volume: 78,
   loop: false,
   preset: 'studio',

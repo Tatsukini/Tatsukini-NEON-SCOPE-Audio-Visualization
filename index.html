@@ -1250,10 +1250,10 @@
               <h3>插件管理器</h3>
               <p>从 GitHub 仓库或 PNPM 包安装第三方可视化模块。插件名必须以 Tatsukini-Neon- 开头。</p>
             </div>
-            <label class="module-option-field"><span>GitHub 仓库 / PNPM 包名</span>
+            <label data-manager-controls class="module-option-field"><span>GitHub 仓库 / PNPM 包名</span>
               <input id="pluginSourceInput" type="text" placeholder="Tatsukini-Neon-Spectrum-Pack 或 owner/repo" spellcheck="false" />
             </label>
-            <div class="archive-actions">
+            <div data-manager-controls class="archive-actions">
               <button class="btn primary" id="pluginInstallGithub">从 GitHub 安装</button>
               <button class="btn ghost" id="pluginInstallPnpm">从 PNPM 安装</button>
               <button class="btn ghost" id="pluginImportLocal">导入本地插件</button>
@@ -1261,7 +1261,7 @@
               <button class="mini-action" id="pluginReloadAll">重新加载插件</button>
               <button class="mini-action" id="pluginDedupe">检查重复插件</button>
             </div>
-            <div class="archive-actions">
+            <div data-manager-controls class="archive-actions">
               <button class="btn ghost" id="addonPackExport">导出整合包</button>
               <button class="btn ghost" id="addonPackImport">导入整合包</button>
             </div>

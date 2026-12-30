@@ -35,7 +35,7 @@ export function updatesMixin(ctx) {
       },
 
     _currentChannel() {
-        return APP_CHANNELS[this.state.settings.updateChannel] || APP_CHANNELS.canary;
+        return APP_CHANNELS[this.state.settings.updateChannel] || APP_CHANNELS[APP_CHANNEL_KIND];
       },
 
     _channelRisks(target) {
@@ -74,7 +74,7 @@ export function updatesMixin(ctx) {
       },
 
     async _channelLatestRelease(channelId) {
-        const channel = APP_CHANNELS[channelId] || APP_CHANNELS.canary;
+        const channel = APP_CHANNELS[channelId] || APP_CHANNELS[APP_CHANNEL_KIND];
         const release = await this._githubJson(`https://api.github.com/repos/${channel.repo}/releases/latest`);
         if (typeof release.tag_name !== 'string') throw new Error('目标通道还没有发布版本');
         return release;

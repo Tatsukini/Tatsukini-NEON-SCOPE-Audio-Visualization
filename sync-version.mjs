@@ -5,7 +5,7 @@
 // Optional: NEON_BUILD_YEAR=2026 to pin the year used for the build date.
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { APP_VERSION, APP_BUILD, APP_CHANNEL, APP_VERSION_TAG } from './js/core.js';
+import { APP_VERSION, APP_BUILD, APP_CHANNEL, APP_CHANNEL_KIND, APP_VERSION_TAG } from './js/core.js';
 
 // Always resolve project files relative to this script, not the caller's cwd
 // (build-native.ps1 may be invoked from another directory).
@@ -25,6 +25,9 @@ const buildDate = `${year}-${String(month).padStart(2, '0')}-${String(date).padS
 const packageVersion = `${APP_VERSION}-${APP_CHANNEL.toLowerCase().replaceAll('_', '-')}.${Number(day)}.${Number(serial)}`;
 const badgeTag = APP_VERSION_TAG.replaceAll('_', '__');
 
+const activeBadge = APP_CHANNEL_KIND === 'stable'
+  ? /(badge\/stable-)V[\w.]+(-[0-9a-f]{6}\)\]\([^\n)]+?)(?:\/releases\/tag\/V[\w.]+)?\)/i
+  : /(badge\/canary-)V[\w.]+(-[0-9a-f]{6}\)\]\([^\n]+?\/releases\/tag\/)V[\w.]+/i;
 const README = 'README.md';
 const EXE = 'EXE使用说明.txt';
 const CHANGELOG = 'CHANGELOG.md';
@@ -35,7 +38,7 @@ const transforms = {
   [PKG]: (text) => text.replace(/"version": "[^"]+"/, `"version": "${packageVersion}"`),
   [CSPROJ]: (text) => text.replace(/<(Version|FileVersion)>[^<]+/g, `<$1>${fileVersion}`),
   [README]: (text) => text
-    .replace(/(badge\/canary-)V[\w.]+(-[0-9a-f]{6}\)\]\([^\n]+?\/releases\/tag\/)V[\w.]+/i, `$1${badgeTag}$2${APP_VERSION_TAG}`)
+    .replace(activeBadge, APP_CHANNEL_KIND === 'stable' ? `$1${badgeTag}$2/releases/tag/${APP_VERSION_TAG})` : `$1${badgeTag}$2${APP_VERSION_TAG}`)
     .replace(/(\| 构建号 \| `)V[^`]+(` \|)/, `$1${APP_VERSION_TAG}$2`)
     .replace(/(\| 构建日期 \| )\d{4}-\d{2}-\d{2}( \|)/, `$1${buildDate}$2`),
   [EXE]: (text) => text
@@ -53,8 +56,8 @@ const checks = [
   },
   {
     file: README,
-    label: 'README stable badge preserved',
-    ok: (text) => /badge\/stable-V[\w.]+__Stable__\d{4}__\d{2}/.test(text),
+    label: 'README stable badge',
+    ok: (text) => APP_CHANNEL_KIND === 'stable' ? text.includes('badge/stable-' + badgeTag + '-') : /badge\/stable-V[\w.]+__Stable__\d{4}__\d{2}/.test(text),
     expect: 'stable badge V<version>__Stable__MMDD__NN (independent of Canary sync)',
   },
   {

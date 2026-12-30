@@ -8,6 +8,10 @@ export function lifecycleMixin(ctx) {
   return {
     _initAlphaNotice() {
         if (!this.dom.alphaNotice) return;
+        if (ctx.APP_CHANNEL_KIND === 'stable') {
+          this.dom.alphaNotice.classList.add('hidden');
+          return;
+        }
         // 版本号只有 js/core.js 一处是真源，这里跟着它走，别再手写死。
         if (this.dom.alphaBuildText) this.dom.alphaBuildText.textContent = `ALPHA BUILD / ${APP_VERSION_TAG}`;
         this.dom.alphaNotice.classList.remove('hidden');
@@ -313,7 +317,7 @@ export function lifecycleMixin(ctx) {
           s.autoSaveInterval = clamp(Number(s.autoSaveInterval) || 360, 10, 86400);
           s.restoreAutosave = s.restoreAutosave === true;
           s.autoUpdate = s.autoUpdate === true;
-          s.updateChannel = s.updateChannel === 'stable' ? 'stable' : 'canary';
+          if (!['stable', 'canary'].includes(s.updateChannel)) s.updateChannel = ctx.APP_CHANNEL_KIND;
           s.sfx = s.sfx !== false;
           s.sfxVolume = clamp(Number.isFinite(Number(s.sfxVolume)) ? Number(s.sfxVolume) : 55, 0, 100);
           this.state.settings = s;
@@ -583,7 +587,7 @@ export function lifecycleMixin(ctx) {
           s.autoSaveInterval = clamp(Number(s.autoSaveInterval) || 360, 10, 86400);
           s.restoreAutosave = s.restoreAutosave === true;
           s.autoUpdate = s.autoUpdate === true;
-          s.updateChannel = s.updateChannel === 'stable' ? 'stable' : 'canary';
+          if (!['stable', 'canary'].includes(s.updateChannel)) s.updateChannel = ctx.APP_CHANNEL_KIND;
           s.sfx = s.sfx !== false;
           s.sfxVolume = clamp(Number.isFinite(Number(s.sfxVolume)) ? Number(s.sfxVolume) : 55, 0, 100);
           this.state.settings = s;

@@ -6,7 +6,7 @@ import {
   isHexColor, hexAlpha, withAlpha, SCHEME_COLORS, roundRect, spacedText, fitCanvasText, rgba, lighten, darken, lerp,
   AUTOMATION_PROPERTIES, automationValueAt,
   formatShortTime, humanBytes, safeRead, safeStore, safeParse, debounce,
-  APP_VERSION, APP_CHANNEL, APP_BUILD, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_RELEASE_REPO,
+  APP_VERSION, APP_CHANNEL, APP_BUILD, APP_CHANNEL_KIND, APP_VERSION_TAG, APP_RELEASE_REPO, RELEASE_REPOS,
   APP_ADDON_MANAGER_BUNDLED,
   clampModulePosition, moduleVisibleEnough, MAX_MODULE_W, MAX_MODULE_H,
 } from './core.js';
@@ -61,14 +61,14 @@ const APP_CHANNELS = {
     id: 'canary',
     label: 'Canary',
     badge: 'CANARY',
-    repo: APP_RELEASE_REPO,
+    repo: RELEASE_REPOS.canary,
     summary: '最新功能先行，可能包含未完成的改动，稳定性最低。',
   },
   stable: {
     id: 'stable',
     label: '正式版',
     badge: 'STABLE',
-    repo: 'Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization',
+    repo: RELEASE_REPOS.stable,
     summary: '功能经过回归后发布，更新频率较低但更稳定。',
   },
 };

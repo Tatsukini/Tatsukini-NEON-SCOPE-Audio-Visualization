@@ -2,7 +2,16 @@
 
 版本：`3`（apiVersion 1 / 2 / 3；当前宿主 API 3）
 适用范围：NEON//SCOPE 桌面版 / 浏览器版插件管理器
-最后同步：2026-12-24（宿主 V0.1.4_Alpha_Canary_1222_04）
+## 频道与安装
+
+公开构建通过“设置 → 插件 → 下载插件管理器”安装当前主程序频道的管理器。自用构建默认内置。已安装的普通插件可离线加载。改变更新偏好不会切换运行中的组件。普通插件和本地导入不能占用管理器的保留 ID。
+
+| 主程序 | 官方管理器仓库 | 可选公共工具仓库 |
+| --- | --- | --- |
+| Canary | Tatsukini/Tatsukini_N-S_Addon_Manager-C | Tatsukini/Tatsukini-Neon-Addon-API |
+| Stable API 3 候选版 | Tatsukini/Tatsukini_N-S_Addon_Manager-R | Tatsukini/Tatsukini-Neon-Addon-API-R |
+
+Stable 1228_01 仍使用 API 1 和旧版内置管理器。不要将本表的候选组件装入旧版。公共工具层 version 为 2，hostApiVersion 为 3。插件在同一页面执行，管理器接口检查不能替代代码隔离，请只安装可信来源的插件。
 
 ## 1. 命名规范
 
@@ -137,7 +146,7 @@ registerModule(spec: ModuleSpec): void;
   /** 在 设置 → 插件 页里注入一块面板（给插件管理器这类插件用）。 */
   registerSettingsPanel(spec: SettingsPanelSpec): void;
   /** 插件管理能力（安装 / 启用 / 停用 / 卸载 / 列表）。 */
-  addons: AddonsApi;
+  addons: AddonsApi | null; // 仅当前运行频道的官方 GitHub 管理器可用。普通插件不应依赖此接口。
   log(...args: unknown[]): void;
   toast(message: string, tone?: 'info' | 'success' | 'error'): void;
 

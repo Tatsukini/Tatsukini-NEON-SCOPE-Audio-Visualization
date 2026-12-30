@@ -3,7 +3,7 @@
 // 由 app.js 的 NeonScopeApp 类方法拆出；通过 Object.assign(NeonScopeApp.prototype, uiMiscMixin(ctx)) 安装。
 // 依赖的顶层常量/工具由 app.js 以 ctx 注入（见 app.js 末尾 __APP_CTX）。
 export function uiMiscMixin(ctx) {
-  const { uid, normalizeHexInput, clamp, APP_CHANNEL, APP_BUILD, APP_VERSION_TAG, $, serializeAnimationCues } = ctx;
+  const { uid, normalizeHexInput, clamp, APP_CHANNEL, APP_BUILD, APP_VERSION_TAG, APP_RELEASE_REPO, $, serializeAnimationCues } = ctx;
   return {
     _bindArchiveUI() {
         if (!this.dom.archiveSaveBtn) return;
@@ -299,7 +299,7 @@ export function uiMiscMixin(ctx) {
         this._syncUpdateUI();
         this.dom.aboutDeveloperBtn?.addEventListener('click', () => this._openModal('developer'));
         this.dom.aboutRepositoryBtn?.addEventListener('click', () => {
-          this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary');
+          this._openExternal('https://github.com/' + APP_RELEASE_REPO);
         });
         this.dom.aboutAfdianBtn?.addEventListener('click', () => {
           this._openExternal('https://afdian.com/a/tatsukini2333');
@@ -356,7 +356,7 @@ export function uiMiscMixin(ctx) {
             this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/issues');
             break;
           case 'open-repository':
-            this._openExternal('https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary');
+            this._openExternal('https://github.com/' + APP_RELEASE_REPO);
             break;
           case 'open-afdian': this._openExternal('https://afdian.com/a/tatsukini2333'); break;
           case 'open-bilibili': this._openExternal('https://space.bilibili.com/3546631108561311'); break;
@@ -381,7 +381,7 @@ export function uiMiscMixin(ctx) {
             name: 'NEON//SCOPE（本程序）',
             copyright: 'Copyright © 2026 Tatsukini.',
             license: '以 GNU Affero General Public License v3.0 或更高版本发布（AGPL-3.0-or-later）。通过网络提供修改后的版本时，须向使用者提供对应源代码。',
-            source: 'https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary',
+            source: 'https://github.com/' + APP_RELEASE_REPO,
             doc: 'https://www.gnu.org/licenses/agpl-3.0.html',
           },
           {

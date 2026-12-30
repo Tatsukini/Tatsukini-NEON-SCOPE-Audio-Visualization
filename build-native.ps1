@@ -70,12 +70,18 @@ Copy-Item -LiteralPath (Join-Path $publish 'NEON-SCOPE.exe') -Destination $stage
 foreach ($name in 'EXE使用说明.txt','README.md','CHANGELOG.md','PLUGIN_SPEC.md','LICENSE','NOTICE','BUTTERCHURN-LICENSE.txt','assets','docs') {
     Copy-Item -LiteralPath (Join-Path $root $name) -Destination $stage -Recurse
 }
+$channel = node --input-type=module -e "import {pathToFileURL} from 'node:url'; console.log((await import(pathToFileURL(process.argv[1]))).APP_CHANNEL_KIND)" (Join-Path $root 'js/core.js')
+if ($LASTEXITCODE -or $channel -notin 'stable','canary') { throw "Unknown build channel: $channel" }
 foreach ($id in 'aurora','scene-market','stage-key','prism','scene-loop','ledfx') {
     $src = Join-Path $root "plugins/$id"
     $target = Join-Path $stage "plugins/$id"
     $manifest = Get-Content -LiteralPath (Join-Path $src 'plugin.json') -Encoding UTF8 -Raw | ConvertFrom-Json
     if ($manifest.id -ne "tatsukini-neon-$id" -or $manifest.entry -ne 'index.js') {
         throw "Unexpected plugin manifest: $id"
+    }
+    if ($manifest.compatibility.channels -and $channel -notin $manifest.compatibility.channels) {
+        Write-Host "Skipping $id (not available on $channel)"
+        continue
     }
     New-Item -ItemType Directory -Force $target | Out-Null
     foreach ($file in 'index.js','plugin.json','README.md','LICENSE','NOTICE') {

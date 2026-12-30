@@ -174,6 +174,7 @@ internal sealed class MainForm : Form
             UrlItem("爱发电 · afdian.com", "https://afdian.com/a/tatsukini2333"),
             UrlItem("Bilibili · 个人空间", "https://space.bilibili.com/3546631108561311"),
             UrlItem("GitHub Issues · 反馈问题", "https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/issues"),
+            UrlItem("项目仓库 · Stable", "https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization"),
             UrlItem("项目仓库 · Canary", "https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary"),
             UrlItem("邮箱 · arebilaitbrown@gmail.com", "mailto:arebilaitbrown@gmail.com"),
         });
