@@ -1,8 +1,8 @@
-## V0.1.4_Alpha_Canary_1230_02
+## V0.1.4_Alpha_Canary_1231_01
 
-2026-12-30 发布（构建 1230_02，基于 1230_01）。本版为导出修复与高负载保护版：修复伪 Hi-Res 视频导出仍输出 AAC 的问题，SDR / HDR10 均输出 FLAC 24bit / 96 kHz（MKV、立体声），并与伪 Dolby 互斥；旧存档非法 fps（如 100）归一为 60，Hi-Res 设置冲突按 Hi-Res 优先；4K 高负载导出增加估时、大小提示、确认弹窗与「前 3 秒（快速预检）」。保留 1230_01 的自动存档回退修复与原生回归，以及 1229_02 的全部功能（高级动画工作室、场景轮播 1.1、高级频谱、MilkDrop 新预设、Prism / 场景市场 / LedFx 等）与插件分发。注意：4K120 / HDR10 长片实时导出仍非常耗时，建议先短片段预检，长片用 4K30 SDR 或 1080p60。原生服务端 SDR / HDR10 FLAC 转码已通过 QA 构建实测；界面内完整导出仍建议人工复核。详见 CHANGELOG.md、docs/CANARY_1229_02.md、docs/CANARY_1229.md、docs/CANARY_1227.md。
+2026-12-31 发布（构建 1231_01，12 月收官 Canary，基于 1230_02）。本版修正 HDR10 导出文件名（带 `-hdr10`）与 Hi-Res 完成提示（明确 `Hi-Res · FLAC 24bit/96kHz`，不再写「原始音轨」）；4K60 SDR 超过 3 秒也纳入高负载确认（含估时/大小与「前 3 秒（快速预检）」）；修复确认弹窗固定脚注误显示动作构建器文案的问题。包含 1230_02 的 Hi-Res 真 FLAC（SDR / HDR10 均为 24bit / 96kHz / MKV）、旧存档 fps 归一与 Hi-Res 优先、4K 保护，以及 1230_01 的自动存档回退、原生回归与 1229_02 全部功能（高级动画工作室、场景轮播 1.1、高级频谱、MilkDrop 新预设、Prism / 场景市场 / LedFx 等）与插件分发。注意：4K120 / HDR10 / 4K60 长片实时导出仍非常耗时，建议先短片段预检，长片用 4K30 SDR 或 1080p60；原生服务端 SDR / HDR10 FLAC 转码已通过 QA 构建实测，界面内完整导出仍建议人工复核。详见 CHANGELOG.md、docs/CANARY_1229_02.md、docs/CANARY_1229.md、docs/CANARY_1227.md。
 
-NEON//SCOPE  V0.1.4_Alpha_Canary_1230_02  (Windows x64)
+NEON//SCOPE  V0.1.4_Alpha_Canary_1231_01  (Windows x64)
 
 启动：
   双击 NEON-SCOPE.exe

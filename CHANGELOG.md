@@ -1,3 +1,29 @@
+## V0.1.4_Alpha_Canary_1231_01 — 2026-12-31
+
+**12 月收官 Canary · HDR10 文件名 / Hi-Res 文案修正 · 4K60 SDR 长片确认 · 确认弹窗脚注修复**
+
+### 导出文件名与说明
+
+- HDR10 导出统一加 `-hdr10` 后缀：新增 `videoOutputName()`，同时用于 `X-Output-Name` 与最终返回文件名；已带 `-hdr10` 不重复追加。HDR10 完成提示改为 `HDR10 · HEVC 10 bit · PQ`。
+- Hi-Res 完成提示追加 `· Hi-Res · FLAC 24bit/96kHz`，不再误写「原始音轨」；非 Hi-Res 保留 `MKV / H265 已由本机 FFmpeg 转码（使用源音频）` 说明（`videoConversionNote()`）。
+- 新增 `tests/video-labels.mjs`：断言 HDR / SDR / Hi-Res 文件名与提示文案；`tests/video-hires.mjs` 继续覆盖 FLAC / HDR 元数据。
+
+### 4K 高负载保护扩展
+
+- `heavy` 条件由「4K 且（120fps 或 HDR10）」扩展为「4K 且（fps ≥ 60 或 HDR10）」；4K60 SDR 超过 3 秒同样要求确认，并显示参考机估时与目标大小（实测 4K60 10s 估时约 02:30、大小约 53.2MB）；仍建议先「前 3 秒（快速预检）」或长片用 4K30 SDR。
+
+### 确认弹窗脚注修复
+
+- 修复 `#confirmModal` 底部硬编码「此操作会恢复动作构建器打开时的全部参数」导致所有确认框都带动作构建器说明的问题。`_showConfirm(message, options)` 新增可选 `note`：仅 `action-builder.js` 的「恢复参数」确认传入该说明；高负载导出、新建、导入等确认自动隐藏 `.window-foot-note`。
+- 新增 `tests/confirm-note.mjs`：动作构建器恢复参数的确认显示说明；随后的导出高负载确认清空并隐藏脚注；`tests/video-hires.mjs` 增加守卫复用断言。
+
+### 发布与验证
+
+- 版本升至 `1231_01`（`package.json` / `NeonScope.csproj` / README / EXE说明 / CHANGELOG 同步；构建日期 2026-12-31，FileVersion 0.1.4.36601，package 0.1.4-alpha-canary.1231.1）。
+- DSH 独立复跑：`video-hires.mjs`、`video-labels.mjs`、`confirm-note.mjs`、`suite.mjs` 22/22、`edge.mjs` 8/8、`features.mjs` 5/5、`scene-priority.mjs`、`prism.mjs`、`motion.mjs`、`studio.mjs`、`autosave-fallback.mjs` 全部通过；真实 UI 验证 4K60 SDR 确认、HDR10 `-hdr10` 文件名与 Hi-Res 文案、SDR/HDR 的 FLAC 24bit/96kHz；完整 97s 1080p60 HEVC + FLAC 再次导出。
+- 12 月收官：`1230_02` 保留为已发布的前一构建；`1231_01` 为 12 月最后一个 Canary。Stable 基线仍为 `1228_01`；R 管理器 / Addon-API 与 Stable 另行验收同步，不在本构建内混入。
+- 未实测 / 手动复核：原生 WebView 界面内的完整 Hi-Res 导出与 4K 确认（原生服务端转码已通过 QA 构建实测）、真实摄像头权限与采集、真实 LedFx 灯具、长时间 4K 编码、低端 GPU 下镜像 / 倒影 / Prism 帧率。
+
 ## V0.1.4_Alpha_Canary_1230_02 — 2026-12-30
 
 **Hi-Res 真 FLAC 修复 · 4K 高负载保护 · 旧存档导出设置归一 · 历史源码 Release 补齐**

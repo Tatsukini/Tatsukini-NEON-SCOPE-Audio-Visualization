@@ -2,7 +2,7 @@
 
 **前沿测试频道 · 功能最先落地 · 不保证稳定**
 
-[![Canary build](https://img.shields.io/badge/canary-V0.1.4__Alpha__Canary__1230__02-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.1.4_Alpha_Canary_1230_02)
+[![Canary build](https://img.shields.io/badge/canary-V0.1.4__Alpha__Canary__1231__01-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.1.4_Alpha_Canary_1231_01)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-1f6feb)](LICENSE)
 [![Stable channel](https://img.shields.io/badge/stable-V0.1.4__Stable__1228__01-6e7681)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization)
 
@@ -53,19 +53,26 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 
 | 项目 | 值 |
 | --- | --- |
-| 构建号 | `V0.1.4_Alpha_Canary_1230_02` |
+| 构建号 | `V0.1.4_Alpha_Canary_1231_01` |
 | 通道 | Canary / Alpha |
-| 基于 | `V0.1.4_Alpha_Canary_1230_01`（上一次 Canary 正式发行；本轮为 Hi-Res FLAC 修复、导出高负载保护与旧档导出设置归一） |
-| 构建日期 | 2026-12-30 |
-| 发行日期 | 2026-12-30 |
+| 基于 | `V0.1.4_Alpha_Canary_1230_02`（上一次 Canary 正式发行；本轮为 HDR10 文件名 / Hi-Res 导出文案、4K60 SDR 长片确认与确认弹窗脚注修复） |
+| 构建日期 | 2026-12-31 |
+| 发行日期 | 2026-12-31 |
 | 稳定版基线 | `V0.1.4_Stable_1228_01`（2026-12-27 发布；本轮 Stable 未改动） |
 | 许可 | AGPL-3.0-or-later（见 [LICENSE](LICENSE)、[NOTICE](NOTICE)） |
 | 可执行文件 | `dist\NEON-SCOPE.exe`、`NEON-SCOPE-win64.zip`（发行 ZIP 含 `plugins\` 离线插件目录） |
 
-### 本轮改动（1230_02）
+### 本轮改动（1231_01）
+
+- **导出文件名与说明修正**：HDR10 导出统一带 `-hdr10` 后缀（`videoOutputName`，客户端输出名与结果文件名一致，避免重复追加）；HDR10 完成提示改为 `HDR10 · HEVC 10 bit · PQ`；Hi-Res 完成提示追加 `· Hi-Res · FLAC 24bit/96kHz`，不再误写「原始音轨」；非 HDR 保留 `MKV / H265 已由本机 FFmpeg 转码` 说明。新增 `tests/video-labels.mjs`。
+- **4K60 SDR 长片也纳入高负载确认**：`heavy` 条件扩展为 4K 且（fps ≥ 60 或 HDR10）；4K60 SDR 超过 3 秒同样弹出估时/大小确认（实测 4K60 10s 估时约 02:30）。保留 4K30 SDR 建议与「前 3 秒（快速预检）」。
+- **修复确认弹窗固定脚注串台**：`#confirmModal` 底部原硬编码「此操作会恢复动作构建器打开时的全部参数」，导致高负载导出、导入、新建等确认框都显示动作构建器文案。现改为可选 `note`：仅动作构建器恢复参数确认显示该说明，高负载导出等确认框自动隐藏脚注；新增测试断言。
+- **12 月收官 Canary**：`1231_01` 为 2026-12-31 的月末构建，汇总 1230_02（Hi-Res 真 FLAC / 4K 保护 / 旧档归一）与本轮导出文案、4K60 确认、确认弹窗修复；Stable 与 R 管理器 / Addon-API 单独验收后再同步。
+
+#### 1230_02 基线（Hi-Res FLAC / 导出保护 / 旧档归一）
 
 - **修复伪 Hi-Res 视频导出仍输出 AAC 的问题**：勾选 Hi-Res 后统一强制 `FLAC 24bit / 96 kHz / MKV / 立体声`；前端 `audioCodec=flac` 与 `X-Audio-Lossless`、Node `server.mjs` 及原生 `native/ServerHost.cs` 的 SDR / HDR10 转码路径同步支持。Hi-Res 优先于伪 Dolby（二者互斥），并可与 HDR10 共存；自定义片段音轨按起点裁切。
-- **导出高负载保护与诚实估时**：4K 120 / HDR10 等重负载导出增加参考机估时、目标大小估算与确认弹窗（超过 3 秒）；导出范围新增「前 3 秒（快速预检）」；4K 警告明确建议先短片段预检、长片用 4K30 SDR。参考机实测 1080p60 完整 97s 约 9 分钟、4K60 10s 约 2.5 分钟；4K120/HDR 长片仍不适合实时录屏，不作可达承诺。
+- **导出高负载保护与诚实估时**：4K 120 / HDR10 / 4K60 SDR（1231_01 起）等重负载导出增加参考机估时、目标大小估算与确认弹窗（超过 3 秒）；导出范围新增「前 3 秒（快速预检）」；4K 警告明确建议先短片段预检、长片用 4K30 SDR。参考机实测 1080p60 完整 97s 约 9 分钟、4K60 10s 约 2.5 分钟；4K120/HDR 长片仍不适合实时录屏，不作可达承诺。
 - **旧存档导出设置归一**：导入旧 `.NEON` 时，fps 仅接受 24/30/60/120（如 100 → 60）；Hi-Res 冲突时优先 Hi-Res、关闭伪 Dolby、修正 MKV / HEVC / 24bit / 96kHz；`OC-Kageryu-Hina-1228-1.NEON` 导入后实测 `fps=60、audioCodec=flac、fakeDolby=false、bitDepth=24、sampleRate=96000`。
 - **历史 Release 与文档**：补齐 1220_01–02、1222_01–03 共 5 个历史源码发行说明（无独立可执行资产）；1215 及更早仅 tag 的历史构建不补资产；`1229_01` / `1227_01` 保持「中间开发版 / 本地体验版」说明。`tests/video-hires.mjs` 覆盖旧档归一、4K 守卫与 SDR / HDR10 的 FLAC 校验。
 - **实测边界**：Node 与 headless 浏览器已对 SDR / HDR10 的 FLAC 做 ffprobe 实测；原生 QA 构建 `qa-1230-02` 已启动，`tests/video-hires.mjs` 经 `NEON_TEST_ORIGIN` 直连原生 `/api/convert`、`/api/hdr-transcode` 验证 SDR / HDR10 FLAC 通过；原生 WebView 界面内的完整导出与 4K 确认弹窗仍建议人工复核；真实摄像头权限与采集、真实 LedFx 灯具、长时间 4K 编码仍未实测。1230_01 的自动存档回退与原生回归修复全部保留。
@@ -96,15 +103,15 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 - **粒子波场**模块（列数 / 波峰高度）；**视频 / 摄像头背景**（文件与摄像头不写入工程，重开需重选；导出声音仍取主音轨）；**MilkDrop 背景**与 **GLSL 着色器模块**；**独立绿幕 / 舞台置顶**（Stage Key）。
 - **场景 API**（`scene.apply` / `scene.capture` / `scene.github`）与场景市场；插件安装按频道、构建、API 版本与能力校验；市场版本固定到具体 tag / commit；插件运行时权限校验。
 
-### 测试重点（1230_02）
+### 测试重点（1231_01）
 
-1. **Hi-Res 实测**：SDR 1080p60 3s 与 HDR10 1080p30 3s 各导出一段 MKV；ffprobe 必须看到音频 `flac / s32 / 96000 / 24bit`；HDR10 另需 `HEVC Main 10 / yuv420p10le / bt2020 / smpte2084`。检查摘要显示 `FLAC 24 bit · 96 kHz`、Hi-Res 时 AAC/采样率/位深下拉禁用、伪 Dolby 自动关闭。
-2. **4K 导出保护**：选择 4K 120 或 HDR10；查看估时/大小/警告；范围 >3 秒点导出应出现「高负载导出」确认（可返回修改）；「前 3 秒（快速预检）」可运行；4K 警告明确提示长片用 4K30 SDR。
-3. **旧存档兼容与归一**：导入 `OC-Kageryu-Hina-1228-1.NEON`（旧 fps=100 / fakeDolby / HDR / 32f 设置）→ 音频、18 模块、6 层 MIDI、4443 音符恢复；`fps=60`、`audioCodec=flac`、`fakeDolby=false`、`bitDepth=24`、`sampleRate=96000`。
-4. **完整流程回归**：新建工程 → 导入 FLAC + 6 MIDI → 排版 → 经典动作 + 高级动画工作室 → 9 插件（Beat Grid / Drop / Section / Prism / Stage Key / Scene Market / Scene Loop / LedFx mock）→ 无损场景轮播 → 导出。
-5. **历史 Release 对齐**：最新 tag 仍是 1230_01；1220_01–02、1222_01–03 五个源码 Release 已补齐；无「有 Release 无 tag」；1215 及更早仅 tag 的说明已写入 CHANGELOG。
-6. **自动化**：`tests/video-hires.mjs`、`tests/autosave-fallback.mjs`、`tests/scene-priority.mjs`、`suite.mjs`、`edge.mjs`、`features.mjs`、`studio.mjs`、`motion.mjs`、`prism.mjs` 独立复跑；记录 exit code。
-7. **未实测 / 手动复核**：原生 EXE 的 Hi-Res 运行路径（编译已通过，启动复测待放行）、真实摄像头权限与采集、真实 LedFx 灯具、长时间 4K 编码、低端 GPU 下镜像 / 倒影 / Prism 帧率。
+1. **HDR10 文件名与提示**：HDR10 3s 导出应生成 `...-hdr10.mkv`，toast 含 `HDR10 · HEVC 10 bit · PQ · Hi-Res · FLAC 24bit/96kHz`；SDR Hi-Res 文件名不带 `-hdr10`，toast 含 `Hi-Res · FLAC 24bit/96kHz` 且不写「原始音轨」；ffprobe 仍为 `flac / s32 / 96000 / 24bit`（HDR 加 `HEVC Main 10 / smpte2084`）。
+2. **4K60 SDR 长片确认**：选择 4K / 60FPS / SDR / 10s → 摘要估时约 02:30；点导出弹出高负载确认；确认脚注为空、不显示动作构建器文案；点「返回修改」后状态复原。
+3. **确认弹窗脚注回归**：动作构建器「恢复参数」确认显示「此操作会恢复动作构建器打开时的全部参数」；高负载导出 / 新建 / 导入等确认不显示该脚注。
+4. **1230_02 基线回归**：Hi-Res FLAC（SDR + HDR10）、旧存档归一（fps 100 → 60、Hi-Res 优先、关闭伪 Dolby）、`video-hires.mjs` / `video-labels.mjs`、完整 97s 1080p60 HEVC + FLAC 导出。
+5. **全量套件**：`suite.mjs` 22/22、`edge.mjs` 8/8、`features.mjs` 5/5、`studio.mjs`、`motion.mjs`、`prism.mjs`、`scene-priority.mjs`、`autosave-fallback.mjs` 独立复跑；记录 exit code。
+6. **发布核对**：`1231_01` tag / Release target、EXE/zip/SHA256 与本地一致、Latest 设置正确、`sync-version --check` PASS、工作区干净；Stable 仍为 1228_01（本轮不同步）。
+7. **未实测 / 手动复核**：原生 WebView 界面内的完整 Hi-Res 导出与 4K 确认（原生服务端转码已实测通过）、真实摄像头权限与采集、真实 LedFx 灯具、长时间 4K 编码、低端 GPU 下镜像 / 倒影 / Prism 帧率。
 
 ### 回归清单
 
@@ -120,7 +127,11 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 - [x] 1230_02：4K120/HDR 估时、警告与高负载确认；前 3 秒（快速预检）入口；`tests/video-hires.mjs` 通过
 - [x] 1230_02：完整 97s 1080p60 HEVC MKV + Hi-Res 全程导出复测（FLAC 24bit/96kHz）
 - [x] 1230_02：原生 QA EXE（`T:\NEON\qa-1230-02`）启动；`NEON_TEST_ORIGIN=http://127.0.0.1:17321/ node tests/video-hires.mjs` 验证原生 `/api/convert`、`/api/hdr-transcode` 的 SDR / HDR10 FLAC 通过
-- [ ] 手动：原生 WebView 界面内的 Hi-Res 完整导出与 4K 确认弹窗（原生服务端转码已验证，界面路径待人工复核）
+- [x] 1231_01：HDR10 导出文件带 `-hdr10`、Hi-Res toast 明确 `FLAC 24bit/96kHz`；`tests/video-labels.mjs` 通过
+- [x] 1231_01：4K60 SDR 10s 触发高负载确认（估时 02:30）；确认脚注为空；返回修改后状态正常；`tests/confirm-note.mjs` 通过
+- [x] 1231_01：`tests/video-hires.mjs`、`suite` 22/22、`edge` 8/8、`features` 5/5、`studio` / `motion` / `prism` / `scene-priority` / `autosave-fallback` 独立复跑通过
+- [x] 1231_01：完整 97.29s OC-Kageryu 1080p60 HEVC MKV + FLAC 24bit/96kHz 导出（126s，213.8MB，ffprobe 验证：hevc Main 1920×1080 60/1 + flac s32 96000 24bit）
+- [ ] 手动：原生 WebView 界面内的完整 Hi-Res 导出与 4K 确认（原生服务端转码已实测通过）
 - [ ] 手动：真实摄像头权限与采集（本机检测到 EMEET 摄像头，尚未真实点击权限）
 - [ ] 手动：真实 LedFx 灯具联动；长时间 4K 编码；低端 GPU 下动效 / Prism 帧率
 - [ ] 手动：旧 `.NEON` 工程（2612 / 1202_37）载入后模块、动画、MIDI、音频齐全
