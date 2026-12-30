@@ -1,3 +1,29 @@
+## V0.1.4_Alpha_Canary_1230_02 — 2026-12-30
+
+**Hi-Res 真 FLAC 修复 · 4K 高负载保护 · 旧存档导出设置归一 · 历史源码 Release 补齐**
+
+### Hi-Res / HDR10 音轨
+
+- 修复勾选「伪 Hi-Res（强制 96 kHz · 导出无损 FLAC 24bit，容器自动改 MKV）」后视频导出仍输出 AAC 96k 的问题。前端 `js/exporter.js` 在 Hi-Res 时强制 `audioCodec=flac`、`sampleRate=96000`、立体声、MKV，并发送 `X-Audio-Lossless`；`js/app/export-ui.js` 同步摘要、禁用冲突下拉并在旧档归一化时设置 `audioCodec=flac / bitDepth=24`。
+- Node `server.mjs` 与原生 `native/ServerHost.cs` 的 SDR 转码与 HDR10 转码路径均支持 FLAC：`-c:a flac -sample_fmt s32 -bits_per_raw_sample:a 24 -ar 96000 -ac 2`，不再写 `-b:a`；HDR10 与 Hi-Res 可同时开启，仍写入 HEVC 10bit / PQ / BT.2020 元数据；自定义片段的音轨按起点裁切（`X-Audio-Start`）。
+- Hi-Res 与伪 Dolby 5.1 互斥：勾选 Hi-Res 自动关闭伪 Dolby（反之亦然）；旧存档同时带有两者时优先 Hi-Res、关闭伪 Dolby。
+- 新增 `tests/video-hires.mjs`：覆盖旧存档归一、4K 守卫、Node SDR / HDR10 转码后的 ffprobe 校验（`flac / s32 / 96000 / 24bit`；HDR 为 `hevc / smpte2084`）。
+
+### 4K 导出保护与估时
+
+- 新增 `js/export-policy.js`：`fps` 仅接受 24 / 30 / 60 / 120（其余回退 60）；按参考机实测给出导出估时与目标大小估算，并标记 4K 120 / HDR10 高负载组合。
+- 导出摘要新增参考机估时与大小；4K / HDR 警告建议先做「前 3 秒（快速预检）」、长片用 4K30 SDR；4K 120 或 HDR10 且时长超过 3 秒时，点击导出会弹出「高负载导出」确认（显示估时、目标大小，可返回修改）。
+- 导出范围新增 `前 3 秒（快速预检）`；HDR10 编码器显示 `libx265` / CPU，HDR 转码支持 `ultrafast` 预设。超出本机实时能力的超长 4K120 / HDR 仍不承诺可完成；参考机实测 4K60 10s 约 2.5 分钟、1080p60 97s 约 9 分钟。
+- 实测（DSH 独立复测 1230_02）：3s 1080p60 HEVC MKV + Hi-Res → `hevc / 1920×1080 / 60fps` + `flac / s32 / 96000 / 24bit`；3s 1080p30 HDR10 + Hi-Res → `hevc Main 10 / yuv420p10le / bt2020 / smpte2084 / 30fps` + `flac / s32 / 96000 / 24bit`；4K120 HDR 10s 估时 08:00 并出现高负载确认，可取消返回导出面板。
+
+### 旧存档与历史 Release
+
+- 旧存档导出设置归一：`OC-Kageryu-Hina-1228-1.NEON` 的 `fps:100 / fakeHires:true / fakeDolby:true / hdr:true / bitDepth:"32f"` 导入后归一为 `fps:60 / audioCodec:flac / fakeDolby:false / fakeHires:true / bitDepth:"24" / sampleRate:96000 / codec:h265 / format:mkv`；旧的 `fps:100` 不再产生异常帧率输出。
+- 补齐 5 个历史源码 Release：`V0.1.4_Alpha_Canary_1220_01`、`1220_02`、`1222_01`、`1222_02`、`1222_03`（标注为历史源码发行说明，无独立可执行资产）；最新正式 Release 仍为 `1230_01`，待 31 日 `1231_01`。
+- `1215_01`–`1215_18` 及更早仅 tag 的历史构建不补资产，统一按「仅 tag 历史构建」处理；`1229_01` 为中间开发版（不单独发布）、`1227_01` 为本地体验版（改动并入 1228_01），二者不补 tag / Release。
+- 版本升至 `1230_02`（`package.json` / `NeonScope.csproj` / `README.md` / `EXE使用说明.txt` / `CHANGELOG.md` 同步）；作为 1231_01（12 月收官 Canary）的回归候选。
+- 实测边界：原生编译零错误；原生启动与 Hi-Res 运行复测被自动审批拦截，需放行后复核；Node 与 headless 浏览器已实测通过；真实摄像头、真实 LedFx 灯具、长时间 4K 仍待验证。1230_01 的自动存档回退 / 原生回归修复全部保留。
+
 ## V0.1.4_Alpha_Canary_1230_01 — 2026-12-30
 
 **自动存档回退修复 · 原生回归测试（顶部动画菜单 / 独立窗口 / 关窗重开 / 跨窗口撤销重做）**

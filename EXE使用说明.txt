@@ -1,8 +1,8 @@
-## V0.1.4_Alpha_Canary_1230_01
+## V0.1.4_Alpha_Canary_1230_02
 
-2026-12-30 发布（构建 1230_01，基于 1229_02）。本版为自动存档回退修复与原生回归测试版：主自动存档写入失败（磁盘空间不足、无权限等）时自动重试到恢复位置并保留上一份完整存档；两处都失败时退出提示原因，不再假成功。保留 1229_02 的全部功能（高级动画工作室、场景轮播 1.1、高级频谱、MilkDrop 新预设、Prism / 场景市场 / LedFx 等）与插件分发。详见 CHANGELOG.md、docs/CANARY_1229_02.md、docs/CANARY_1229.md、docs/CANARY_1227.md。
+2026-12-30 发布（构建 1230_02，基于 1230_01）。本版为导出修复与高负载保护版：修复伪 Hi-Res 视频导出仍输出 AAC 的问题，SDR / HDR10 均输出 FLAC 24bit / 96 kHz（MKV、立体声），并与伪 Dolby 互斥；旧存档非法 fps（如 100）归一为 60，Hi-Res 设置冲突按 Hi-Res 优先；4K 高负载导出增加估时、大小提示、确认弹窗与「前 3 秒（快速预检）」。保留 1230_01 的自动存档回退修复与原生回归，以及 1229_02 的全部功能（高级动画工作室、场景轮播 1.1、高级频谱、MilkDrop 新预设、Prism / 场景市场 / LedFx 等）与插件分发。注意：4K120 / HDR10 长片实时导出仍非常耗时，建议先短片段预检，长片用 4K30 SDR 或 1080p60；原生 EXE 的 Hi-Res 运行路径需放行后复核。详见 CHANGELOG.md、docs/CANARY_1229_02.md、docs/CANARY_1229.md、docs/CANARY_1227.md。
 
-NEON//SCOPE  V0.1.4_Alpha_Canary_1230_01  (Windows x64)
+NEON//SCOPE  V0.1.4_Alpha_Canary_1230_02  (Windows x64)
 
 启动：
   双击 NEON-SCOPE.exe
