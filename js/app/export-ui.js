@@ -2,6 +2,7 @@
 // js/app/export-ui.js — 导出面板 UI / 导出设置 / 纯音频导出 / 开始录制导出
 // 由 app.js 的 NeonScopeApp 类方法拆出；通过 Object.assign(NeonScopeApp.prototype, exportUiMixin(ctx)) 安装。
 // 依赖的顶层常量/工具由 app.js 以 ctx 注入（见 app.js 末尾 __APP_CTX）。
+import {videoFps,videoPlan} from '../export-policy.js';
 export function exportUiMixin(ctx) {
   const { EXPORT_QUALITIES, clamp, formatShortTime, humanBytes, VideoExporter, downloadBlob, sanitizeFilename, pickMime, pickDirectMime, convertTempEstimate, resampleBuffer, encodeWav, $, EXPORT_CONTAINER_CODECS, EXPORT_CONTAINER_AUDIO, EXPORT_CODEC_LABELS, EXPORT_SAMPLE_RATES } = ctx;
   return {
@@ -91,10 +92,10 @@ export function exportUiMixin(ctx) {
         const es = this.exportSettings;
         const qualities = Object.keys(EXPORT_QUALITIES).map(Number);
         es.quality = qualities.includes(Number(es.quality)) ? Number(es.quality) : 1080;
-        es.fps = clamp(Math.round(Number(es.fps) || 60), 1, 240);
+        es.fps = videoFps(es.fps);
         es.bitrate = clamp(Math.round(Number(es.bitrate) || 24), 1, 200);
         es.format = EXPORT_CONTAINER_CODECS[es.format] ? es.format : 'mp4';
-        es.range = ['full', '10', '30', 'custom'].includes(String(es.range)) ? String(es.range) : 'full';
+        es.range = ['full', '3', '10', '30', 'custom'].includes(String(es.range)) ? String(es.range) : 'full';
         es.aspect = ['16:9', '9:16', '1:1', '4:5'].includes(String(es.aspect)) ? String(es.aspect) : '16:9';
         es.rangeStart = clamp(Number(es.rangeStart) || 0, 0, 86400);
         es.rangeEnd = clamp(Number(es.rangeEnd) || 0, 0, 86400);
@@ -129,6 +130,14 @@ export function exportUiMixin(ctx) {
         es.fakeDolby = !!es.fakeDolby;
         es.bitDepth = ['16', '24', '32f'].includes(String(es.bitDepth)) ? String(es.bitDepth) : '24';
         es.hdr = es.hdr === true;
+        if(es.hdr||es.fakeHires)es.format='mkv';
+        if(es.hdr)es.codec='h265';
+        if(es.fakeHires){
+          es.fakeDolby=false;
+          es.sampleRate=96000;
+          es.audioCodec='flac';
+          es.bitDepth='24';
+        }
         return es;
       },
 
@@ -276,7 +285,7 @@ export function exportUiMixin(ctx) {
     
         const allowedCodecs = this._containerCodecs(es.format);
         const usableCodecs = allowedCodecs.filter((codec) => this._codecAvailable(codec));
-        if (usableCodecs.length && !usableCodecs.includes(es.codec)) {
+        if (!es.hdr && usableCodecs.length && !usableCodecs.includes(es.codec)) {
           es.codec = usableCodecs.includes(this._defaultCodec(es.format)) ? this._defaultCodec(es.format) : usableCodecs[0];
         }
         for (const option of d.codecSelect.options) {
@@ -319,6 +328,8 @@ export function exportUiMixin(ctx) {
         for (const option of d.audioCodecSelect.options) {
           option.disabled = !allowedAudio.includes(option.value);
         }
+        d.audioCodecSelect.disabled=d.audioBitrateSelect.disabled=d.sampleRateSelect.disabled=es.fakeHires;
+        if(d.bitDepthSelect)d.bitDepthSelect.disabled=es.fakeHires;
         d.audioCodecSelect.value = es.audioCodec;
         d.audioBitrateSelect.value = String(es.audioBitrate);
         d.sampleRateSelect.value = String(es.sampleRate);
@@ -327,23 +338,23 @@ export function exportUiMixin(ctx) {
         d.exportSummaryQuality.textContent = `${dims.w} × ${dims.h} · ${es.fps} FPS`;
         const duration = this._exportDuration();
         d.exportSummaryDuration.textContent = formatShortTime(duration);
-        const bytes = (es.bitrate * 1_000_000 / 8 + es.audioBitrate * 1000 / 8) * duration;
-        d.exportSummarySize.textContent = humanBytes(bytes);
+        const plan=videoPlan(es,duration),bytes=plan.bytes;
+        d.exportSummarySize.textContent = '约 '+humanBytes(bytes);
         const direct = this._directExportAvailable(es);
-        const encoderName = direct ? '' : this._resolveEncoderName(es.codec, es.encoder);
+        const encoderName = es.hdr ? 'libx265' : direct ? '' : this._resolveEncoderName(es.codec, es.encoder);
         const mode = direct
           ? 'DIRECT'
           : encoderName?.endsWith('_nvenc') ? 'FFMPEG · NVENC'
             : encoderName?.endsWith('_amf') ? 'FFMPEG · AMF'
               : encoderName?.endsWith('_qsv') ? 'FFMPEG · QSV'
                 : encoderName ? 'FFMPEG · CPU' : 'FFMPEG';
-        d.exportSummaryEncoder.textContent = `${EXPORT_CODEC_LABELS[es.codec]} / ${es.audioCodec.toUpperCase()} · ${es.format.toUpperCase()} · ${mode}`;
+        d.exportSummaryEncoder.textContent = `${EXPORT_CODEC_LABELS[es.codec]} / ${es.fakeHires?'FLAC 24 bit · 96 kHz':es.audioCodec.toUpperCase()} · ${es.format.toUpperCase()} · ${mode}`;
         d.exportPresetLabel.textContent = this._exportPresetLabel();
     
         const warning = [];
         if (es.aspect !== '16:9') warning.push('竖屏 / 方屏模板是居中裁切：舞台仍按 16:9 布局，靠边的模块会被裁掉，请把内容放在中央安全区。');
         if (!direct && !this.state.ffmpegAvailable) {
-          warning.push('当前组合需要 FFmpeg 转码，但未检测到 FFmpeg；导出会自动回退为 WebM 直录。');
+          warning.push(es.hdr||es.fakeHires?'Hi-Res / HDR10 需要 FFmpeg，当前无法导出。':'当前组合需要 FFmpeg 转码，但未检测到 FFmpeg；导出会自动回退为 WebM 直录。');
         }
         if (es.encoder !== 'auto' && es.encoder !== 'software'
           && this.state.ffmpegAvailable && !this._resolveEncoderName(es.codec, es.encoder)) {
@@ -359,7 +370,8 @@ export function exportUiMixin(ctx) {
           }
         }
         if (es.quality === 2160) warning.push('4K 实时录制对 GPU/CPU 压力较大，建议保持页面在前台。');
-        if (es.fps > 120) warning.push('高帧率录制需要显示器与编码器同时支持，可能触发自动降帧。');
+        if(es.fakeHires)warning.push('Hi-Res 使用立体声，关闭 5.1 上混。升采样不能恢复源文件丢失的细节。');
+        if(es.quality===2160||es.hdr)warning.push('参考机估时约 '+formatShortTime(plan.seconds)+'，大小按目标码率估算，实际随场景、CRF 和硬件变化。建议先选「前 3 秒」和 ultrafast 预检，长片用 4K30 SDR。');
         d.exportWarning.textContent = warning.join(' ');
         d.exportWarning.classList.toggle('hidden', warning.length === 0);
       },
@@ -431,6 +443,8 @@ export function exportUiMixin(ctx) {
             this._toast('没有有效的导出片段：请检查开始 / 结束时间（结束需大于开始）', 'error', 5200);
             return;
         }
+        const plan=videoPlan(this.exportSettings,duration);
+        if(plan.confirm && !await this._showConfirm('4K 高负载导出约需 '+formatShortTime(plan.seconds)+'，目标大小约 '+humanBytes(plan.bytes)+'。建议先选「前 3 秒」预检，或改用 4K30 SDR。继续吗？',{title:'高负载导出',confirmText:'继续导出',cancelText:'返回修改'}))return;
         this.state.exporting = true;
         document.body.classList.add('exporting');
         this.dom.startOverlay.classList.add('dismissed');

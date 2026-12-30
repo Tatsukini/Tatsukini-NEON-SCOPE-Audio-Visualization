@@ -464,7 +464,9 @@ export class VideoExporter {
     this._hdrMode = hdr === true;
     if (this._hdrMode) format = 'mkv';
     // Hi-Res 无损：B 站要求无损音频编码，强制 MKV 容器承载 FLAC
-    if (!this._hdrMode && Number(sampleRate) >= 88200) { format = 'mkv'; this._hiresMode = true; }
+    this._hiresMode = audioCodec==='flac';
+    if(this._hiresMode){format='mkv';sampleRate=96000;channels=2}
+    if((this._hiresMode||this._hdrMode)&&!ffmpegAvailable)throw Error('Hi-Res / HDR10 需要本机 FFmpeg');
     if (typeof MediaRecorder === 'undefined') throw new Error('当前浏览器不支持 MediaRecorder 视频录制');
     if (document.hidden) throw new Error('窗口处于后台，画布不会输出帧。请保持 NEON//SCOPE 在前台后重试。');
     this.active = true;
@@ -783,7 +785,8 @@ export class VideoExporter {
       };
       if (crfValue !== null && Number.isFinite(crfValue)) headers['X-Video-CRF'] = String(crfValue);
       if (slowed) headers['X-Playback-Rate'] = rate.toFixed(4);
-    if (Number(sampleRate) >= 88200) headers['X-Audio-Lossless'] = '1';
+      if(this._hiresMode){headers['X-Audio-Lossless']='1';delete headers['X-Audio-Bitrate']}
+      if(startSec>0)headers['X-Audio-Start']=String(startSec);
       const encoderLabel = encoderPref === 'auto' ? '自动（优先硬件）' : encoderPref.toUpperCase();
       this._log(`[ffmpeg] 提交转码任务 · ${codec.toUpperCase()} / ${container.toUpperCase()} · 编码器 ${encoderLabel} · CRF ${crfValue ?? 'auto'} · ${slowed ? `恢复 ${rate.toFixed(2)}× 速度` : `输出 ${fps} FPS`}`);
       const controller = new AbortController();
@@ -850,9 +853,14 @@ export class VideoExporter {
         ext = container;
         convertedNote = `${container.toUpperCase()} / ${codec.toUpperCase()} 已由本机 FFmpeg 转码${useOriginalAudio ? '（原始音轨）' : ''}`;
       } catch (err) {
-        if (this.cancelled || err?.name === 'AbortError') {
+        if (!this.cancelled && err?.name === 'AbortError') {
+          this.active = false;
+          throw new Error('转码超时，请缩短片段或降低导出帧率');
+        }
+        if (this.cancelled) {
           this._log('[ffmpeg] 已取消转码任务');
         } else {
+          if(this._hiresMode||this._hdrMode){this.active=false;throw err}
           console.warn('[NEON//SCOPE] FFmpeg conversion failed, falling back to WebM:', err);
           this._log(`[ffmpeg] 转码失败：${err?.message || err}`);
           const reason = describeConvertError(err);

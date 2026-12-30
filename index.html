@@ -551,6 +551,7 @@
             <label class="export-label">导出范围 <em>RANGE</em></label>
             <select id="rangeSelect" class="select">
               <option value="full">完整曲目</option>
+              <option value="3">前 3 秒（快速预检）</option>
               <option value="10">前 10 秒</option>
               <option value="30">前 30 秒</option>
               <option value="custom">自定义片段（高级设置）</option>
@@ -570,8 +571,8 @@
           <div class="export-adv-page" data-export-page-index="1">
           <div class="export-adv-grid">
             <label class="export-adv-field">
-              <span>帧率 <em>FPS · 1–240</em></span>
-              <input id="fpsInput" type="number" min="1" max="240" step="1" value="60" />
+              <span>帧率 <em>FPS</em></span>
+              <select id="fpsInput"><option>24</option><option>30</option><option selected>60</option><option>120</option></select>
             </label>
             <label class="export-adv-field">
               <span>视频码率 <em>MBPS</em></span>
@@ -662,7 +663,7 @@
             <label class="export-adv-field">
               <span>音频编码 <em>AUDIO</em></span>
               <select id="audioCodecSelect" class="select">
-                <option value="aac">AAC</option>
+                <option value="aac">AAC</option><option value="flac" disabled>FLAC · Hi-Res</option>
                 <option value="opus">OPUS</option>
               </select>
             </label>

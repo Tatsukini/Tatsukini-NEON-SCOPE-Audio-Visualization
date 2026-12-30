@@ -165,7 +165,15 @@ const CONTAINER_TYPES = {
   webm: 'video/webm',
 };
 const VIDEO_CODECS = ['h264', 'h265', 'av1', 'vp9', 'vp8'];
-const AUDIO_CODECS = ['aac', 'opus'];
+import {videoFps} from './js/export-policy.js';
+const AUDIO_CODECS = ['aac', 'opus','flac'];
+const wantsFlac = req => req.headers['x-audio-lossless']==='1'||req.headers['x-audio-codec']==='flac';
+const flacArgs=['-c:a','flac','-sample_fmt','s32','-bits_per_raw_sample:a','24','-ar','96000','-ac','2'];
+function audioInput(req,file){
+  if(!file)return [];
+  const start=Math.max(0,Math.min(86400,Number(req.headers['x-audio-start'])||0));
+  return ['-ss',String(start),'-i',file];
+}
 const X264_PRESETS = new Set(['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow']);
 const VPX_SPEED = { ultrafast: 8, fast: 6, medium: 4, slow: 2, veryslow: 1 };
 const SVT_PRESET = { ultrafast: 12, fast: 8, medium: 6, slow: 4, veryslow: 3 };
@@ -560,15 +568,22 @@ async function handleHdrTranscode(req, res) {
   const maxCll = Math.max(100, Math.min(4000, Number(req.headers['x-hdr-max-cll']) || 1000));
   const maxFall = Math.max(50, Math.min(4000, Number(req.headers['x-hdr-max-fall']) || 400));
   const masterDisplay = `G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(${present},1)`;
+  const id=String(req.headers['x-log-id']||'');
+  const original=req.headers['x-audio-original']==='1'?audioSources.get(id)?.path:null;
+  const rate=Math.max(.05,Math.min(1,Number(req.headers['x-playback-rate'])||1));
+  const speed=rate<.995?'setpts='+rate.toFixed(4)+'*PTS,':'';
   const args = [
-    '-y', '-i', input,
-    '-vf', 'zscale=pin=bt709:tin=bt709:min=bt709:rin=tv:p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
-    '-c:v', 'libx265', '-preset', 'medium', '-crf', String(crf),
+    '-y','-i',input,...audioInput(req,original),
+    '-map','0:v:0','-map',original?'1:a:0':wantsFlac(req)?'0:a:0':'0:a:0?',
+    '-r',String(videoFps(req.headers['x-fps'])),'-fps_mode','cfr',
+    '-vf', speed+'zscale=pin=bt709:tin=bt709:min=bt709:rin=tv:p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv',
+    '-c:v', 'libx265', '-preset', X264_PRESETS.has(req.headers['x-preset']) ? req.headers['x-preset'] : 'medium', '-crf', String(crf),
     '-x265-params',
     `hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=${masterDisplay}:max-cll=${maxCll},${maxFall}`,
     '-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc',
-    '-c:a', 'copy',
-    output,
+    ...(!original&&speed?['-af','atempo='+(1/rate).toFixed(4)]:[]),
+    ...(wantsFlac(req)?flacArgs:['-c:a',req.headers['x-audio-codec']==='opus'?'libopus':'aac','-ar','48000','-ac',req.headers['x-audio-channels']==='6'?'6':'2','-b:a',Math.max(64,Math.min(512,Number(req.headers['x-audio-bitrate'])||192))+'k']),
+    '-shortest',output,
   ];
   const job = spawn('ffmpeg', args, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   let errText = '';
@@ -577,6 +592,7 @@ async function handleHdrTranscode(req, res) {
     job.on('error', (err) => resolve({ code: -1, errText: `${errText}\n${err.message}` }));
     job.on('close', (c) => resolve({ code: c, errText }));
   }).then((r) => r.code);
+  if (original){audioSources.delete(id);await rm(original,{force:true}).catch(()=>{})}
   if (code !== 0 || !existsSync(output)) {
     await rm(tmpDir, { recursive: true, force: true }).catch(() => {});
     return sendJson(res, 500, { error: `HDR10 转码失败：${errText.slice(-800)}` });
@@ -820,7 +836,7 @@ async function handleConvert(req, res) {
 
   const base = safeName(req.headers['x-output-name'], 'neon-scope');
   const rawContainer = String(req.headers['x-container'] || '').toLowerCase();
-  const container = oneOf(rawContainer, Object.keys(CONTAINER_TYPES), 'mp4');
+  const container = wantsFlac(req)?'mkv':oneOf(rawContainer, Object.keys(CONTAINER_TYPES), 'mp4');
   const codec = oneOf(req.headers['x-codec'], VIDEO_CODECS, 'h264');
   const encoders = ffmpeg.encoders || [];
   const requestedVendor = oneOf(String(req.headers['x-encoder'] || 'auto').toLowerCase(), ENCODER_VENDORS, 'auto');
@@ -834,7 +850,7 @@ async function handleConvert(req, res) {
     ? Math.max(0, Math.min(CRF_MAX[codec], Math.round(crfRaw)))
     : CRF_DEFAULT[codec];
   const preset = X264_PRESETS.has(req.headers['x-preset']) ? req.headers['x-preset'] : 'medium';
-  const fps = Math.max(1, Math.min(240, Number(req.headers['x-fps']) || 60));
+  const fps = videoFps(req.headers['x-fps']);
   const gopSeconds = Math.max(0.5, Math.min(10, Number(req.headers['x-gop']) || 2));
   const gopFrames = Math.max(1, Math.round(gopSeconds * fps));
   // 采样率白名单：88.2 kHz 以上是升采样模拟，由 FFmpeg 重采样写出。
@@ -900,7 +916,7 @@ async function handleConvert(req, res) {
   }
 
   const audioBitrate = Math.max(64, Math.min(512, Math.round(Number(req.headers['x-audio-bitrate']) || 192)));
-  let audioCodec = oneOf(req.headers['x-audio-codec'], AUDIO_CODECS, container === 'webm' ? 'opus' : 'aac');
+  let audioCodec = wantsFlac(req)?'flac':oneOf(req.headers['x-audio-codec'], AUDIO_CODECS, container === 'webm' ? 'opus' : 'aac');
   if (container === 'webm') audioCodec = 'opus';
   if (container === 'mp4' || container === 'mov') audioCodec = 'aac';
   const audioEncoder = audioCodec === 'opus'
@@ -954,21 +970,24 @@ async function handleConvert(req, res) {
         '-hide_banner', '-loglevel', 'info', '-stats', '-stats_period', '1', '-y',
         '-i', input,
       ];
-      if (originalAudio) args.push('-i', originalAudio);
+      args.push(...audioInput(req,originalAudio));
       args.push(
-        '-map', '0:v:0', '-map', originalAudio ? '1:a:0' : '0:a:0?',
+        '-map', '0:v:0', '-map', originalAudio ? '1:a:0' : audioCodec==='flac' ? '0:a:0' : '0:a:0?',
         '-vf', `${retime ? `setpts=${playbackRate.toFixed(4)}*PTS,` : ''}scale=trunc(iw/2)*2:trunc(ih/2)*2`,
       );
-      if (retime) args.push('-r', String(fps));
+      args.push('-r',String(fps),'-fps_mode','cfr');
       args.push(...videoEncoderArgs(videoEncoder, preset, crf, codec));
       if (needsHvc1Tag(videoEncoder)) args.push('-tag:v', 'hvc1');
       args.push('-pix_fmt', 'yuv420p', '-g', String(gopFrames));
       if (retime && !originalAudio) args.push('-af', `atempo=${(1 / playbackRate).toFixed(4)}`);
       if (container === 'mp4' || container === 'mov') args.push('-movflags', '+faststart');
-      args.push('-c:a', audioEncoder, '-b:a', `${audioBitrate}k`);
+      if(audioCodec==='flac')args.push(...flacArgs);
+      else {
+      args.push('-c:a', audioEncoder, '-b:a', String(audioBitrate)+'k');
       args.push('-ar', audioCodec === 'opus' ? '48000' : String(sampleRate));
       // 伪杜比：矩阵上混到 6 声道（模拟，不是真正的 Dolby 编码）。
       if (audioChannels === 6) args.push('-ac', '6');
+      }
       args.push('-shortest', output);
       return args;
     };

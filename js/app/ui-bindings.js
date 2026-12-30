@@ -747,12 +747,14 @@ export function uiBindingsMixin(ctx) {
         });
         d.fakeHiresToggle?.addEventListener('change', () => {
           this.exportSettings.fakeHires = d.fakeHiresToggle.checked;
-          if (this.exportSettings.fakeHires) this.exportSettings.sampleRate = 96000;
+          if (this.exportSettings.fakeHires) this.exportSettings.fakeDolby=false;
+          else this.exportSettings.sampleRate=48000;
           this._syncExportUI();
           this._persist();
         });
         d.fakeDolbyToggle?.addEventListener('change', () => {
           this.exportSettings.fakeDolby = d.fakeDolbyToggle.checked;
+          if(d.fakeDolbyToggle.checked){this.exportSettings.fakeHires=false;this.exportSettings.sampleRate=48000;}
           this._syncExportUI();
           this._persist();
         });

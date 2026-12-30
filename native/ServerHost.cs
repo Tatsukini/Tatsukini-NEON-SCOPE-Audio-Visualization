@@ -408,20 +408,23 @@ internal sealed class ServerHost : IAsyncDisposable
                 {
                     hdrOriginalAudio = hdrAudioEntry.Path;
                 }
-                var hdrLossless = (context.Request.Headers["X-Audio-Lossless"].FirstOrDefault() ?? "") == "1";
+                var hdrPreset = context.Request.Headers["X-Preset"].FirstOrDefault();
+                if (string.IsNullOrEmpty(hdrPreset) || !X264Presets.Contains(hdrPreset)) hdrPreset = "medium";
+                var hdrLossless = WantsFlac(context);
+                if (hdrLossless) { audioCodec="flac"; sampleRate=96000; audioChannels=2; }
                 if (!hdrLossless && audioChannels == 6 && audioEncoder == "aac" && _encoders.Contains("eac3")) { audioEncoder = "eac3"; audioCodec = "eac3"; }
                 var hdrAudioBitrate = audioEncoder == "eac3" ? Math.Max(audioBitrate, 448) : audioBitrate;
                 var args = new List<string> { "-y", "-i", input };
-                if (hdrOriginalAudio != null) args.AddRange(new[] { "-i", hdrOriginalAudio });
+                if (hdrOriginalAudio != null) args.AddRange(AudioInput(context, hdrOriginalAudio));
                 args.AddRange(new[]
                 {
-                    "-map", "0:v:0", "-map", hdrOriginalAudio != null ? "1:a:0" : "0:a:0?",
+                    "-map", "0:v:0", "-map", hdrOriginalAudio != null ? "1:a:0" : hdrLossless ? "0:a:0" : "0:a:0?",
                     "-vf", $"{(retime ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"setpts={playbackRate:F4}*PTS,") : "")}zscale=pin=bt709:tin=bt709:min=bt709:rin=tv:p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=1000,format=yuv420p10le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv",
                 });
-                if (retime) args.AddRange(new[] { "-r", fps.ToString() });
+                args.AddRange(new[] { "-r", (fps is 24 or 30 or 60 or 120 ? fps : 60).ToString(), "-fps_mode", "cfr" });
                 args.AddRange(new[]
                 {
-                    "-c:v", "libx265", "-preset", "medium", "-crf", crf.ToString(),
+                    "-c:v", "libx265", "-preset", hdrPreset, "-crf", crf.ToString(),
                     "-x265-params",
                     $"hdr10=1:hdr10-opt=1:repeat-headers=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display={masterDisplay}:max-cll={maxCll},{maxFall}",
                     "-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
@@ -433,7 +436,7 @@ internal sealed class ServerHost : IAsyncDisposable
                 }
                 if (hdrLossless)
                 {
-                    args.AddRange(new[] { "-c:a", "flac", "-sample_fmt", "s32" });
+                    args.AddRange(new[] { "-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample:a", "24", "-ac", "2" });
                 }
                 else
                 {
@@ -739,6 +742,14 @@ internal sealed class ServerHost : IAsyncDisposable
         return Path.Combine(folder, "AutosaveRecovery", Convert.ToHexString(hash)[..16], "autosave.NEON");
     }
 
+    private static bool WantsFlac(HttpContext c) =>
+        c.Request.Headers["X-Audio-Lossless"] == "1" || c.Request.Headers["X-Audio-Codec"] == "flac";
+    private static string[] AudioInput(HttpContext c,string file)
+    {
+        var culture=System.Globalization.CultureInfo.InvariantCulture;
+        double.TryParse(c.Request.Headers["X-Audio-Start"].FirstOrDefault(), System.Globalization.NumberStyles.Float,culture,out var start);
+        return new[]{"-ss",double.IsFinite(start)?Math.Clamp(start,0,86400).ToString(culture):"0","-i",file};
+    }
     private static string AutosavePath => Path.Combine(AppPaths.Root, "Autosave", "autosave.NEON");
 
     /// <summary>
@@ -979,7 +990,7 @@ internal sealed class ServerHost : IAsyncDisposable
         {
             return await HandleAudioOnlyConvertAsync(context, outputName, rawContainer);
         }
-        var container = OneOf(context.Request.Headers["X-Container"].FirstOrDefault(), ContainerTypes.Keys, "mp4");
+        var container = WantsFlac(context) ? "mkv" : OneOf(context.Request.Headers["X-Container"].FirstOrDefault(), ContainerTypes.Keys, "mp4");
         var codec = OneOf(context.Request.Headers["X-Codec"].FirstOrDefault(), new[] { "h264", "h265", "av1", "vp9", "vp8" }, "h264");
         var requestedVendor = OneOf(
             (context.Request.Headers["X-Encoder"].FirstOrDefault() ?? "auto").ToLowerInvariant(),
@@ -1040,7 +1051,8 @@ internal sealed class ServerHost : IAsyncDisposable
         }
 
         var jobDir = Path.Combine(_tempRoot, "job-" + Guid.NewGuid().ToString("N"));
-            var losslessAudio = (context.Request.Headers["X-Audio-Lossless"].FirstOrDefault() ?? "") == "1";
+            var losslessAudio = WantsFlac(context);
+            if (losslessAudio) { audioCodec="flac"; sampleRate=96000; audioChannels=2; }
             var effectiveAudioBitrate = audioBitrate;
             if (!losslessAudio && audioChannels == 6 && audioEncoder == "aac" && container != "webm" && _encoders.Contains("eac3"))
             {
@@ -1114,13 +1126,13 @@ internal sealed class ServerHost : IAsyncDisposable
                     "-hide_banner", "-loglevel", "info", "-stats", "-stats_period", "1", "-y",
                     "-i", inputPath,
                 };
-                if (originalAudio != null) list.AddRange(new[] { "-i", originalAudio });
+                if (originalAudio != null) list.AddRange(AudioInput(context, originalAudio));
                 list.AddRange(new[]
                 {
-                    "-map", "0:v:0", "-map", originalAudio != null ? "1:a:0" : "0:a:0?",
+                    "-map", "0:v:0", "-map", originalAudio != null ? "1:a:0" : losslessAudio ? "0:a:0" : "0:a:0?",
                     "-vf", $"{(retime ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"setpts={playbackRate:F4}*PTS,") : string.Empty)}scale=trunc(iw/2)*2:trunc(ih/2)*2",
                 });
-                if (retime) list.AddRange(new[] { "-r", fps.ToString() });
+                list.AddRange(new[] { "-r", (fps is 24 or 30 or 60 or 120 ? fps : 60).ToString(), "-fps_mode", "cfr" });
                 list.AddRange(VideoEncoderArgs(videoEncoder, preset, crf));
                 if (NeedsHvc1Tag(videoEncoder)) list.AddRange(new[] { "-tag:v", "hvc1" });
                 list.AddRange(new[] { "-pix_fmt", "yuv420p", "-g", gopFrames.ToString() });
@@ -1129,7 +1141,7 @@ internal sealed class ServerHost : IAsyncDisposable
                     list.AddRange(new[] { "-af", string.Create(System.Globalization.CultureInfo.InvariantCulture, $"atempo={1 / playbackRate:F4}") });
                 }
                 if (container == "mp4" || container == "mov") list.AddRange(new[] { "-movflags", "+faststart" });
-            if (losslessAudio) list.AddRange(new[] { "-c:a", "flac", "-sample_fmt", "s32" });
+            if (losslessAudio) list.AddRange(new[] { "-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample:a", "24", "-ac", "2" });
             else list.AddRange(new[] { "-c:a", audioEncoder, "-b:a", $"{effectiveAudioBitrate}k" });
                 // 音频转码/重采样尽量吃满多核（-threads 0 交给 ffmpeg 自动分配）
             list.AddRange(new[] { "-threads", "0", "-ar", (audioCodec == "opus" || audioCodec == "eac3") ? "48000" : sampleRate.ToString() });
