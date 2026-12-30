@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-label="舞台坐标、模块边界与画幅裁切安全区示意">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff8fb"/><stop offset="1" stop-color="#f4effa"/></linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6e6079"/></marker>
+    <style>
+      text{font-family:'Microsoft YaHei','PingFang SC','Noto Sans SC','Segoe UI',sans-serif;fill:#251b2e}
+      .h{font-size:16px;font-weight:700}
+      .b{font-size:12.7px;fill:#4d4058}
+      .sm{font-size:11.8px;fill:#6e6079}
+      .foot{font-size:11.5px;fill:#8a7c95}
+    </style>
+  </defs>
+  <rect width="1200" height="660" rx="18" fill="url(#bg)"/>
+  <text x="40" y="44" font-size="22" font-weight="700">舞台坐标、模块边界与画幅安全区</text>
+  <text x="40" y="68" class="sm">逻辑舞台固定为 1920 × 1080（16:9）；导出时按所选分辨率重绘，不是把预览截图放大。</text>
+
+  <!-- LEFT -->
+  <rect x="40" y="92" width="552" height="490" rx="14" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="62" y="124" class="h">A · 舞台与模块几何</text>
+  <text x="62" y="147" class="sm">原点在舞台左上角；X 向右、Y 向下；单位为逻辑像素（1920×1080 坐标系）。</text>
+
+  <!-- stage -->
+  <rect x="92" y="178" width="448" height="252" rx="4" fill="#1d1226" stroke="#3b2a47" stroke-width="1.5"/>
+  <text x="100" y="198" fill="#ff9fc4" font-size="11" font-weight="700">STAGE · 1920 × 1080</text>
+  <!-- axes -->
+  <line x1="92" y1="178" x2="152" y2="178" stroke="#ffd166" stroke-width="2" marker-end="url(#arr)"/>
+  <line x1="92" y1="178" x2="92" y2="238" stroke="#ffd166" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="158" y="181" fill="#ffd166" font-size="11">+X</text>
+  <text x="76" y="244" fill="#ffd166" font-size="11">+Y</text>
+  <!-- module rotated -->
+  <g transform="translate(316,300) rotate(-14)">
+    <rect x="-96" y="-52" width="192" height="104" rx="8" fill="#ff4f8b" fill-opacity="0.22" stroke="#ff7aa8" stroke-width="2"/>
+    <text x="0" y="-4" text-anchor="middle" fill="#ffd7e4" font-size="12" font-weight="700">模块</text>
+    <text x="0" y="16" text-anchor="middle" fill="#ffd7e4" font-size="10.5">中心 (cx, cy)</text>
+    <circle cx="0" cy="0" r="3.5" fill="#ffd166"/>
+  </g>
+  <!-- unrotated bbox -->
+  <rect x="220" y="248" width="192" height="104" rx="8" fill="none" stroke="#b9a8c7" stroke-width="1.4" stroke-dasharray="5 4"/>
+  <text x="220" y="368" fill="#cfc2da" font-size="10.5">虚线：未旋转外框 / 属性面板 X、Y、W、H 对应外框</text>
+  <!-- labels -->
+  <text x="62" y="462" class="b"><tspan font-weight="700">X / Y：</tspan>模块外框左上角坐标（旋转前）；<tspan font-weight="700">W / H：</tspan>外框宽高。</text>
+  <text x="62" y="486" class="b"><tspan font-weight="700">旋转：</tspan>绕模块中心旋转；旋转后按旋转外接框判断可见面积与吸附。</text>
+  <text x="62" y="510" class="b"><tspan font-weight="700">尺寸范围：</tspan>检查器 W 最小 160、H 最小 110；最大为舞台的 150%（2880 × 1620）。</text>
+  <text x="62" y="534" class="b"><tspan font-weight="700">可见性：</tspan>至少保留一半面积在舞台内（最多一半移出）；1.5× 大模块按「舞台面积一半」判定。</text>
+  <text x="62" y="558" class="sm">吸附（G）：舞台边缘 / 中心线、其他模块边缘 / 中心线；拖动时按住 Shift 临时关闭吸附。</text>
+
+  <!-- RIGHT -->
+  <rect x="616" y="92" width="544" height="490" rx="14" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="638" y="124" class="h">B · 画幅模板的居中裁切（16:9 舞台）</text>
+  <text x="638" y="147" class="sm">模板只改变输出取景，不改舞台布局；越靠边的模块越容易被裁掉。</text>
+
+  <rect x="688" y="178" width="448" height="252" rx="4" fill="#1d1226" stroke="#3b2a47" stroke-width="1.5"/>
+  <text x="696" y="198" fill="#ff9fc4" font-size="11" font-weight="700">16:9 · 原样输出（全舞台）</text>
+  <!-- 4:5 crop: h=252, w=201.6 -->
+  <rect x="811" y="178" width="202" height="252" fill="none" stroke="#c4a7ff" stroke-width="2" stroke-dasharray="7 4"/>
+  <!-- 1:1 crop: 252x252 -->
+  <rect x="786" y="178" width="252" height="252" fill="none" stroke="#ffd166" stroke-width="2" stroke-dasharray="7 4"/>
+  <!-- 9:16 crop: h=252, w=141.75 -->
+  <rect x="841" y="178" width="142" height="252" fill="#ff4f8b" fill-opacity="0.13" stroke="#ff7aa8" stroke-width="2.2"/>
+  <text x="912" y="224" text-anchor="middle" fill="#ffd7e4" font-size="11.5" font-weight="700">9:16</text>
+  <text x="912" y="242" text-anchor="middle" fill="#ffd7e4" font-size="10.5">最窄 · 重点安全区</text>
+  <text x="912" y="404" text-anchor="middle" fill="#ffe29a" font-size="10.5">1:1（黄） · 4:5（紫） · 16:9 全幅</text>
+
+  <!-- legend boxes -->
+  <rect x="638" y="452" width="232" height="30" rx="6" fill="#fff2f7"/><text x="650" y="472" class="b" fill="#a01d55" style="fill:#a01d55">粉色实线：9:16 竖屏（最窄）</text>
+  <rect x="886" y="452" width="252" height="30" rx="6" fill="#fffaeb"/><text x="898" y="472" class="b" fill="#8a5a00" style="fill:#8a5a00">黄色虚线：1:1 方屏</text>
+  <rect x="638" y="490" width="232" height="30" rx="6" fill="#f5f0ff"/><text x="650" y="510" class="b" fill="#5b3aa0" style="fill:#5b3aa0">紫色虚线：4:5 竖版</text>
+  <rect x="886" y="490" width="252" height="30" rx="6" fill="#f0f0f3"/><text x="898" y="510" class="b">全幅：16:9 原样输出</text>
+
+  <text x="638" y="548" class="b"><tspan font-weight="700">安全区建议：</tspan>把标题、主视觉和关键仪表放在中央 1:1 内；需要 9:16 时，更要把内容收进中央窄条。</text>
+  <text x="638" y="570" class="sm">导出分辨率（720p / 1080p / 2K / 4K）先按所选宽高输出，再按模板居中裁切到目标比例。</text>
+
+  <text x="40" y="614" class="sm"><tspan font-weight="700">几何边界速记：</tspan>W/H 最小 160×110 → 最大 2880×1620；至少 50% 面积留在舞台内；旋转 / 缩放后按外接框重新判定；检查器数值变化实时生效。</text>
+  <text x="40" y="642" class="foot">NEON//SCOPE Wiki · 布局与主题 · 适用 Canary 1231_01（模块尺寸 / 可见性规则同样适用于 Stable 1228_01）</text>
+</svg>

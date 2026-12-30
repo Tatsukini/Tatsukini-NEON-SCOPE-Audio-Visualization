@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640" role="img" aria-label="NEON//SCOPE 插件安装来源、校验门禁与运行时能力示意">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff8fb"/><stop offset="1" stop-color="#f4effa"/></linearGradient>
+    <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c2256b"/></marker>
+    <style>
+      text{font-family:'Microsoft YaHei','PingFang SC','Noto Sans SC','Segoe UI',sans-serif;fill:#251b2e}
+      .h{font-size:16px;font-weight:700}
+      .b{font-size:12.7px;fill:#4d4058}
+      .sm{font-size:11.8px;fill:#6e6079}
+      .foot{font-size:11.5px;fill:#8a7c95}
+    </style>
+  </defs>
+  <rect width="1200" height="640" rx="18" fill="url(#bg)"/>
+  <text x="40" y="44" font-size="22" font-weight="700">插件从哪里来，如何被校验，装好之后能做什么</text>
+  <text x="40" y="68" class="sm">插件是第三方代码，能力由 manifest 声明、由宿主校验；只安装你信任的来源。</text>
+
+  <!-- sources -->
+  <rect x="40" y="94" width="258" height="112" rx="12" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="60" y="120" class="h">① 离线插件目录</text>
+  <text x="60" y="143" class="b">设置 → 插件 → 导入本地插件</text>
+  <text x="60" y="163" class="sm">选择解压后的 plugins\&lt;目录&gt;（含 plugin.json、index.js）</text>
+  <text x="60" y="183" class="sm">发行 ZIP 自带 6 个离线插件</text>
+
+  <rect x="322" y="94" width="258" height="112" rx="12" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="342" y="120" class="h">② GitHub 仓库</text>
+  <text x="342" y="143" class="b">设置 → 插件 → 填写 owner/repo</text>
+  <text x="342" y="163" class="sm">例：Tatsukini/Tatsukini-Neon-Prism</text>
+  <text x="342" y="183" class="sm">需联网；首次安装按频道校验</text>
+
+  <rect x="604" y="94" width="258" height="112" rx="12" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="624" y="120" class="h">③ 插件市场 / 管理器</text>
+  <text x="624" y="143" class="b">主界面「市场」或设置 → 插件</text>
+  <text x="624" y="163" class="sm">管理器不内置；按当前频道下载 C / R 管理器</text>
+  <text x="624" y="183" class="sm">市场聚合已安装记录、Tatsukini 仓库与 npm 来源</text>
+
+  <rect x="886" y="94" width="274" height="112" rx="12" fill="#fff8ec" stroke="#f0d7a8" stroke-width="1.5"/>
+  <text x="906" y="120" class="h">④ .neonaddpk 插件包</text>
+  <text x="906" y="143" class="b">插件管理器 → 导入插件包</text>
+  <text x="906" y="163" class="sm">打包格式，适合分发；同样要通过校验</text>
+  <text x="906" y="183" class="sm">不要安装来源不明的包</text>
+
+  <!-- arrows into gate -->
+  <line x1="169" y1="206" x2="169" y2="232" stroke="#c2256b" stroke-width="2" marker-end="url(#ar)"/>
+  <line x1="451" y1="206" x2="451" y2="232" stroke="#c2256b" stroke-width="2" marker-end="url(#ar)"/>
+  <line x1="733" y1="206" x2="733" y2="232" stroke="#c2256b" stroke-width="2" marker-end="url(#ar)"/>
+  <line x1="1023" y1="206" x2="1023" y2="232" stroke="#c2256b" stroke-width="2" marker-end="url(#ar)"/>
+
+  <!-- gate -->
+  <rect x="40" y="238" width="560" height="186" rx="14" fill="#fff" stroke="#e5397f" stroke-width="1.8"/>
+  <rect x="40" y="238" width="560" height="36" rx="14" fill="#e5397f"/>
+  <text x="60" y="262" class="h" style="fill:#fff">宿主校验门禁（安装 / 启用时）</text>
+  <text x="62" y="298" class="b">• <tspan font-weight="700">频道</tspan>：Canary 与 Stable 接受各自清单；旧 Stable API 1 不能安装 API 3 插件</text>
+  <text x="62" y="320" class="b">• <tspan font-weight="700">版本</tspan>：最低构建（1228_01 / 1229_02 等）、apiVersion 3、依赖 / 冲突 / 加载顺序</text>
+  <text x="62" y="342" class="b">• <tspan font-weight="700">能力</tspan>：modules / shader.register / scene.apply / stage.output 等声明与实际调用一致</text>
+  <text x="62" y="364" class="b">• <tspan font-weight="700">权限</tspan>：storage / network / clipboard / openExternal 等；运行时再校验</text>
+  <text x="62" y="386" class="b">• <tspan font-weight="700">入口</tspan>：plugin.json + index.js；损坏或校验失败不会替换旧的可用版本</text>
+  <text x="62" y="408" class="sm">失败会显示具体原因（缺失权限 / 频道不符 / API 版本不符 / 校验失败等），不会静默启用。</text>
+
+  <!-- runtime -->
+  <rect x="632" y="238" width="528" height="186" rx="14" fill="#fff" stroke="#0ea5a6" stroke-width="1.8"/>
+  <rect x="632" y="238" width="528" height="36" rx="14" fill="#0ea5a6"/>
+  <text x="652" y="262" class="h" style="fill:#fff">运行时能力（仅限已声明权限）</text>
+  <text x="654" y="298" class="b">• <tspan font-weight="700">模块</tspan>：注册 Canvas 2D / GLSL 模块（如 Prism、Aurora、Beat Grid、Section Timeline）</text>
+  <text x="654" y="320" class="b">• <tspan font-weight="700">舞台插件控制面板</tspan>：设置 → 插件 页面下方（Scene Market / Scene Loop / LedFx / Stage Key）</text>
+  <text x="654" y="342" class="b">• <tspan font-weight="700">动画与场景</tspan>：离线分析、时间轴写入、场景捕获 / 应用、OBS 绿幕输出</text>
+  <text x="654" y="364" class="b">• <tspan font-weight="700">钩子</tspan>：hooks.on / wrap / emit；卸载 / 停用时自动清理</text>
+  <text x="654" y="386" class="b">• <tspan font-weight="700">网络</tspan>：只有授权插件可请求网络；LedFx 默认断开、不扫描；Scene Market 仅主动操作时联网</text>
+  <text x="654" y="408" class="sm">普通插件安装后可以离线运行；外部灯光 / 场景市场等联网功能由用户主动触发。</text>
+
+  <!-- official list -->
+  <rect x="40" y="448" width="1120" height="142" rx="12" fill="#1f1626"/>
+  <text x="62" y="474" class="h" style="fill:#fff">随包 6 个离线插件（发行 ZIP \plugins\）</text>
+  <text x="62" y="496" font-size="11.6" fill="#eadff0" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">Aurora（频谱极光，modules） · Scene Market（场景市场，network+storage） · Stage Key（OBS 绿幕，—） · Prism（万花筒，modules）</text>
+  <text x="62" y="514" font-size="11.6" fill="#eadff0" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">Scene Loop（场景轮播，storage） · LedFx（灯光联动，network）</text>
+  <text x="62" y="538" font-size="11.6" fill="#eadff0" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">官方独立仓库还有：Beat Grid（节拍网格 / 模块） · Drop Trigger（Drop 自动生成动作） · Section Markers（段落标记 / 动画）</text>
+  <text x="62" y="556" font-size="11.6" fill="#eadff0" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">Text Spectrum · Module Groups · Addon API · 管理器 C/R（版本与最低构建以 README 与各仓库 Releases 为准）</text>
+  <text x="62" y="577" class="sm" style="fill:#bdaecb">旧 Stable 1228_01 使用 API 1，不能安装上述 API 3 插件；跨频道同步在后续版本验收。</text>
+  <text x="40" y="612" class="foot">NEON//SCOPE Wiki · 插件系统 · 开发接口详见仓库 PLUGIN_SPEC.md 与 docs/PLUGIN_API_EXTENSIONS.md · 适用 Canary 1231_01</text>
+</svg>

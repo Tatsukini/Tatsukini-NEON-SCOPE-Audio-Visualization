@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" width="1200" height="760" role="img" aria-label="NEON//SCOPE 导出规格决策图：画面、音轨、范围与检查清单">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff8fb"/><stop offset="1" stop-color="#f4effa"/></linearGradient>
+    <style>
+      text{font-family:'Microsoft YaHei','PingFang SC','Noto Sans SC','Segoe UI',sans-serif;fill:#251b2e}
+      .h{font-size:16px;font-weight:700}
+      .b{font-size:12.7px;fill:#4d4058}
+      .sm{font-size:11.8px;fill:#6e6079}
+      .tag{font-size:11px;font-weight:700;fill:#fff}
+      .foot{font-size:11.5px;fill:#8a7c95}
+    </style>
+  </defs>
+  <rect width="1200" height="760" rx="18" fill="url(#bg)"/>
+  <text x="40" y="44" font-size="22" font-weight="700">NEON//SCOPE · 导出规格怎么选？</text>
+  <text x="40" y="68" class="sm">顺序：先定画面用途 → 再定音轨 → 最后选范围 / 画幅；点「开始导出」前先看摘要与提醒。</text>
+
+  <!-- Column 1 -->
+  <rect x="40" y="94" width="352" height="506" rx="14" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <rect x="40" y="94" width="352" height="40" rx="14" fill="#e5397f"/>
+  <text x="60" y="120" class="h" fill="#fff" style="fill:#fff">① 画面：分辨率 / 帧率 / 编码</text>
+  <rect x="58" y="152" width="316" height="118" rx="10" fill="#fff2f7" stroke="#f3c7da"/>
+  <text x="74" y="176" class="h">常规长片 / 平台发布</text>
+  <text x="74" y="199" class="b">→ 1080p · 60 FPS · SDR（默认推荐）</text>
+  <text x="74" y="220" class="sm">MP4 / H.264 可直录；MKV / HEVC / 高码率走 FFmpeg</text>
+  <text x="74" y="240" class="sm">完整 97s 实测：轻场景 126s / 重场景约 531s（随场景变化）</text>
+  <text x="74" y="258" class="sm">MP4 / WebM / MKV / MOV；码率 8 / 16 / 24 / 40 Mbps 或自定义</text>
+
+  <rect x="58" y="282" width="316" height="82" rx="10" fill="#f5f0ff" stroke="#d9c9f5"/>
+  <text x="74" y="306" class="h">竖屏 / 方屏发布</text>
+  <text x="74" y="329" class="b">→ 高级设置 → 画幅模板：9:16 / 1:1 / 4:5</text>
+  <text x="74" y="349" class="sm">居中裁切，舞台布局不变；把内容提前放在中央安全区</text>
+
+  <rect x="58" y="376" width="316" height="200" rx="10" fill="#fff8ec" stroke="#f0d7a8"/>
+  <text x="74" y="400" class="h">4K / HDR10 / 120 FPS（高负载）</text>
+  <text x="74" y="423" class="b">→ 4K60 SDR、4K120、HDR10 超过 3 秒会先弹确认</text>
+  <text x="74" y="444" class="sm">显示参考机估时与目标大小；可点「前 3 秒」预检</text>
+  <text x="74" y="466" class="sm">4K120 / HDR10 长片实时导出极慢，不保证可完成</text>
+  <text x="74" y="488" class="sm">建议：4K30 SDR 短片，或 1080p60 做完整曲目</text>
+  <text x="74" y="512" class="sm">HDR10：HEVC 10bit · PQ · BT.2020 · MKV；文件名自动带 -hdr10</text>
+  <text x="74" y="534" class="sm">实际耗时取决于场景复杂度、模块数量、GPU 与编码器</text>
+  <text x="74" y="558" class="sm" fill="#a15c00">估时仅为参考，不是完成时间保证</text>
+
+  <!-- Column 2 -->
+  <rect x="416" y="94" width="352" height="506" rx="14" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <rect x="416" y="94" width="352" height="40" rx="14" fill="#0ea5a6"/>
+  <text x="436" y="120" class="h" style="fill:#fff">② 音轨：普通 / 无损 / 环绕</text>
+
+  <rect x="434" y="152" width="316" height="74" rx="10" fill="#effaf9" stroke="#bfe7e4"/>
+  <text x="450" y="176" class="h">普通音轨</text>
+  <text x="450" y="197" class="b">AAC（MP4 / MOV / MKV）或 Opus（WebM / MKV）</text>
+  <text x="450" y="215" class="sm">码率 96–320 kbps；实际编码受容器约束</text>
+
+  <rect x="434" y="240" width="316" height="132" rx="10" fill="#fff2f7" stroke="#f3c7da"/>
+  <text x="450" y="264" class="h">Hi-Res 无损（伪 Hi-Res）</text>
+  <text x="450" y="286" class="b">→ FLAC 24bit / 96kHz · 立体声 · 自动改 MKV</text>
+  <text x="450" y="307" class="sm">可与 HDR10 同用；与 5.1 上混互斥，勾选后自动关 5.1</text>
+  <text x="450" y="327" class="sm">96kHz 是升采样模拟，不会恢复源文件丢失的高频细节</text>
+  <text x="450" y="347" class="sm">B 站「Hi-Res 无损音质」投稿仍需在平台端手动勾选</text>
+  <text x="450" y="364" class="sm">导入旧档时：Hi-Res 优先，fps 非法值归一到 60</text>
+
+  <rect x="434" y="386" width="316" height="94" rx="10" fill="#fff8ec" stroke="#f0d7a8"/>
+  <text x="450" y="410" class="h">5.1 环绕上混</text>
+  <text x="450" y="431" class="b">→ 立体声矩阵上混为 6 声道 E-AC-3 5.1</text>
+  <text x="450" y="451" class="sm">不是 Dolby Atmos，不会获得 Atmos 标识</text>
+  <text x="450" y="469" class="sm">与 Hi-Res 互斥；需要支持 5.1 的容器与 FFmpeg</text>
+
+  <rect x="434" y="494" width="316" height="82" rx="10" fill="#f5f0ff" stroke="#d9c9f5"/>
+  <text x="450" y="518" class="h">只导出音频（不走视频管线）</text>
+  <text x="450" y="540" class="b">→ 「仅导出音频 WAV…」 / 「仅导出音频 FLAC…」</text>
+  <text x="450" y="560" class="sm">需要本机 FFmpeg；WAV 可选 16 / 24 / 32f，采样率最高 192kHz</text>
+
+  <!-- Column 3 -->
+  <rect x="792" y="94" width="368" height="506" rx="14" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <rect x="792" y="94" width="368" height="40" rx="14" fill="#8b5cf6"/>
+  <text x="812" y="120" class="h" style="fill:#fff">③ 范围 / 画幅 / 文件命名</text>
+
+  <rect x="810" y="152" width="332" height="164" rx="10" fill="#f7f3ff" stroke="#ddd0f3"/>
+  <text x="826" y="176" class="h">导出范围</text>
+  <text x="826" y="199" class="b">完整曲目 · 前 3 秒（快速预检）· 前 10 秒 · 前 30 秒</text>
+  <text x="826" y="220" class="b">自定义片段：填起止秒；可「起点/终点 = 播放头」</text>
+  <text x="826" y="242" class="b">批量片段：用分号分隔，如 <tspan font-weight="700">12.5-32; 45-78.2</tspan></text>
+  <text x="826" y="264" class="sm">批量优先于单段；每段各自转码，文件名追加 -p01、-p02…</text>
+  <text x="826" y="284" class="sm">浏览器多文件下载可能拦截第二段；原生端更稳</text>
+  <text x="826" y="304" class="sm">也可把动画时段 / 播放头带入起止点</text>
+
+  <rect x="810" y="332" width="332" height="120" rx="10" fill="#fff2f7" stroke="#f3c7da"/>
+  <text x="826" y="356" class="h">画幅模板与安全区</text>
+  <text x="826" y="379" class="b">16:9 原样 · 9:16 / 1:1 / 4:5 居中裁切</text>
+  <text x="826" y="400" class="sm">只裁切输出画面，不改舞台布局；靠边模块会被裁掉</text>
+  <text x="826" y="420" class="sm">先切画幅再排版，或把文字 / 主体放在中央安全区</text>
+  <text x="826" y="440" class="sm">竖屏导出分辨率仍按所选画质计算后裁切</text>
+
+  <rect x="810" y="468" width="332" height="108" rx="10" fill="#effaf9" stroke="#bfe7e4"/>
+  <text x="826" y="492" class="h">文件命名与保存</text>
+  <text x="826" y="514" class="b">默认：<tspan font-weight="700">&lt;曲名或 audio&gt;-neon-scope</tspan> + 扩展名</text>
+  <text x="826" y="535" class="sm">HDR10：追加 -hdr10；批量：追加 -p01 / -p02…</text>
+  <text x="826" y="554" class="sm">默认保存到系统「下载」；设置 → 文件 可改导出路径</text>
+
+  <!-- bottom checklist -->
+  <rect x="40" y="620" width="1120" height="106" rx="14" fill="#1f1626"/>
+  <text x="62" y="648" class="h" style="fill:#fff">开始前最后一眼</text>
+  <text x="62" y="674" class="b" style="fill:#eadff0">1 摘要：分辨率 / FPS / 时长 / 估计大小 / 编码器 / 容器与音轨是否与预期一致（例如 Hi-Res 应显示 <tspan font-weight="700" fill="#ffb3d1">FLAC 24 bit · 96 kHz</tspan>）。</text>
+  <text x="62" y="697" class="b" style="fill:#eadff0">2 导出中：保持窗口前台，不要切换 / 最小化；可看进度与「导出日志」。取消导出会停止当前段。</text>
+  <text x="62" y="720" class="b" style="fill:#eadff0">3 完成后：试播；用播放器 / ffprobe 确认视频分辨率、帧率与音频编码；不明确时先跑「前 3 秒」预检。</text>
+  <text x="40" y="750" class="foot">NEON//SCOPE Wiki · 导出规格决策 · 适用 Canary 1231_01（旧 stable 1228_01 不支持 Hi-Res / HDR / 画幅 / 批量等选项）</text>
+</svg>

@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620" role="img" aria-label="NEON 工程包结构、自动存档回退与其他文件格式">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff8fb"/><stop offset="1" stop-color="#f4effa"/></linearGradient>
+    <marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8b5cf6"/></marker>
+    <style>
+      text{font-family:'Microsoft YaHei','PingFang SC','Noto Sans SC','Segoe UI',sans-serif;fill:#251b2e}
+      .h{font-size:16px;font-weight:700}
+      .b{font-size:12.7px;fill:#4d4058}
+      .sm{font-size:11.8px;fill:#6e6079}
+      .mono{font-family:'Cascadia Code','Consolas','SFMono-Regular',monospace;font-size:12px;fill:#3f3449}
+      .foot{font-size:11.5px;fill:#8a7c95}
+    </style>
+  </defs>
+  <rect width="1200" height="620" rx="18" fill="url(#bg)"/>
+  <text x="40" y="44" font-size="22" font-weight="700">工程存档、自动存档回退与其他文件格式</text>
+  <text x="40" y="68" class="sm">一个 .NEON 文件 = 一份可搬走的完整工程；自动存档负责意外退出后的恢复，不替代手动保存。</text>
+
+  <!-- left: .NEON -->
+  <rect x="40" y="92" width="430" height="356" rx="14" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="62" y="122" class="h">.NEON 工程包（ZIP）</text>
+  <text x="62" y="144" class="sm">Ctrl + S 保存 / Ctrl + Shift + S 另存为；导入存档会覆盖当前工程。</text>
+  <rect x="62" y="162" width="386" height="34" rx="8" fill="#1f1626"/>
+  <text x="76" y="184" class="mono" style="fill:#ffd7e4">project.json · 工程元数据与动画</text>
+  <rect x="62" y="206" width="386" height="178" rx="9" fill="#fbf7fd" stroke="#e4d8ec"/>
+  <text x="78" y="230" class="mono">├─ project.json　标题 / 模块 / 动画 / 设置快照</text>
+  <text x="78" y="253" class="mono">├─ assets/audio.*　当前音频源文件</text>
+  <text x="78" y="276" class="mono">├─ assets/midi/*.mid　导入的 MIDI</text>
+  <text x="78" y="299" class="mono">├─ assets/cover.*　封面图片</text>
+  <text x="78" y="322" class="mono">├─ assets/background*　背景图片（若设置）</text>
+  <text x="78" y="345" class="mono">└─ 动画 / 主题 / 布局 / 导出设置等元数据</text>
+  <text x="78" y="370" class="sm">（音频、MIDI、封面、背景素材随包携带；视频 / 摄像头源不写入）</text>
+  <text x="62" y="408" class="b"><tspan font-weight="700">兼容性：</tspan>可打开旧版（如 app=1.3）工程；旧档 fps=100 等非法值导入时归一（→ 60）；Hi-Res 冲突时优先 Hi-Res、关闭伪 Dolby。</text>
+  <text x="62" y="432" class="sm">跨 Canary 构建仍可能不兼容；异常时先备份工程与数据目录。</text>
+
+  <!-- right: autosave -->
+  <rect x="500" y="92" width="660" height="356" rx="14" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="522" y="122" class="h">自动存档与回退路径</text>
+  <text x="522" y="144" class="sm">默认开启自动存档；「自动存档恢复」默认关闭（设置 → 文件 开启后才跨启动恢复工程）。</text>
+
+  <rect x="522" y="164" width="190" height="64" rx="10" fill="#f5f0ff" stroke="#d9c9f5"/>
+  <text x="617" y="189" text-anchor="middle" class="h" fill="#5b3aa0" style="fill:#5b3aa0">定时 / 退出自动存档</text>
+  <text x="617" y="209" text-anchor="middle" class="sm">写入主自动存档位置</text>
+
+  <line x1="712" y1="196" x2="750" y2="196" stroke="#8b5cf6" stroke-width="2" marker-end="url(#ar)"/>
+  <rect x="756" y="158" width="150" height="76" rx="10" fill="#fff2f7" stroke="#f3c7da"/>
+  <text x="831" y="180" text-anchor="middle" class="h" fill="#9c1d55" style="fill:#9c1d55">写入成功？</text>
+  <text x="831" y="199" text-anchor="middle" class="sm">临时文件 → 非空校验</text>
+  <text x="831" y="215" text-anchor="middle" class="sm">→ 原子替换</text>
+
+  <!-- success -->
+  <line x1="906" y1="180" x2="948" y2="180" stroke="#2e9e6b" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="922" y="170" font-size="11" fill="#2e9e6b" font-weight="700">是</text>
+  <rect x="954" y="154" width="188" height="60" rx="10" fill="#effaf3" stroke="#bfe6cf"/>
+  <text x="1048" y="178" text-anchor="middle" class="b"><tspan font-weight="700" fill="#1f7a4d">完成</tspan>：保留上一份完整存档</text>
+  <text x="1048" y="198" text-anchor="middle" class="sm">正常路径不碰恢复位置</text>
+
+  <!-- failure -->
+  <line x1="831" y1="234" x2="831" y2="270" stroke="#d97706" stroke-width="2" marker-end="url(#ar)"/>
+  <text x="842" y="258" font-size="11" fill="#b26200" font-weight="700">否（磁盘满 / 权限 / IO 错误）</text>
+  <rect x="560" y="276" width="332" height="74" rx="10" fill="#fff8ec" stroke="#f0d7a8"/>
+  <text x="726" y="299" text-anchor="middle" class="h" fill="#8a5a00" style="fill:#8a5a00">重试到恢复位置</text>
+  <text x="726" y="319" text-anchor="middle" class="mono">NEON_AUTOSAVE_RECOVERY（绝对路径）</text>
+  <text x="726" y="337" text-anchor="middle" class="sm">未指定 → EXE 目录或数据根目录下 AutosaveRecovery\&lt;hash&gt;\autosave.NEON</text>
+
+  <line x1="892" y1="313" x2="932" y2="313" stroke="#d97706" stroke-width="2" marker-end="url(#ar)"/>
+  <rect x="938" y="278" width="204" height="70" rx="10" fill="#f7f3ff" stroke="#d9c9f5"/>
+  <text x="1040" y="300" text-anchor="middle" class="b"><tspan font-weight="700">恢复位置可写？</tspan></text>
+  <text x="1040" y="317" text-anchor="middle" class="sm">是 → 保留副本；读取时</text>
+  <text x="1040" y="333" text-anchor="middle" class="sm">优先较新的完整存档</text>
+
+  <text x="560" y="376" class="b"><tspan font-weight="700" fill="#a15c00">两处都失败：</tspan>保持待保存（dirty），退出时提示原因，不覆盖上一份完整存档；不会假装保存成功。</text>
+  <text x="560" y="397" font-size="11.4" fill="#6e6079" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">恢复副本优先于较旧完整存档被读取；恢复后建议手动另存一次并确认位置；删除自动存档会同步清理恢复副本。</text>
+  <text x="560" y="418" font-size="11.4" fill="#6e6079" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">路径：数据目录优先 %LOCALAPPDATA%\NEONScope\；不可写时回退 EXE 同目录 NEONScopeData\。</text>
+  <text x="560" y="438" font-size="11.4" fill="#6e6079" font-family="'Microsoft YaHei','PingFang SC','Noto Sans SC',sans-serif">日志：数据目录下 neon-scope.log。主位置与恢复位置都需要足够磁盘空间。</text>
+
+  <!-- bottom formats -->
+  <rect x="40" y="474" width="360" height="104" rx="12" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="60" y="500" class="h">.NEONMDUL · 舞台排版</text>
+  <text x="60" y="522" class="b">设置 → 文件 → 排版：5 个快速槽位，保存 / 读取 / 导出 / 导入。</text>
+  <text x="60" y="544" class="sm">只包含模块布局、尺寸、颜色、参数；不含音频、MIDI、动画。</text>
+  <text x="60" y="564" class="sm">导入并应用会替换当前舞台排版；先保存工程。</text>
+
+  <rect x="420" y="474" width="370" height="104" rx="12" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="440" y="500" class="h">.neonaddpk / 插件目录</text>
+  <text x="440" y="522" class="b">插件包（.neonaddpk）或解压后的插件目录（含 plugin.json + index.js）。</text>
+  <text x="440" y="544" class="sm">离线导入后可继续从插件市场 / GitHub 安装；需通过频道、构建、API 3、权限校验。</text>
+  <text x="440" y="564" class="sm">不要用来源不明的插件包；插件可声明 network/storage 等权限。</text>
+
+  <rect x="810" y="474" width="350" height="104" rx="12" fill="#fff" stroke="#ecd9e5" stroke-width="1.5"/>
+  <text x="830" y="500" class="h">动画 JSON / 脚本 .txt</text>
+  <text x="830" y="522" class="b">动画设计面板支持导出 / 导入动画 .json；也支持旧版时间码 .txt 脚本。</text>
+  <text x="830" y="544" class="sm">旧版纯文本脚本不保留高级动画参数；不要用旧脚本直接覆盖已有高级动画。</text>
+  <text x="830" y="564" class="sm">完整工程保存请用 .NEON，而不是只导动画 JSON。</text>
+
+  <text x="40" y="606" class="foot">NEON//SCOPE Wiki · 工程与存档 · 行为以 Canary 1231_01 为准；自动存档回退自 1230_01 起提供，Stable 1228_01 不具备</text>
+</svg>
