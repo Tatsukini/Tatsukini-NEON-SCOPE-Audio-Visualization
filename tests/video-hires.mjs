@@ -6,11 +6,29 @@ import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {exportUiMixin} from '../js/app/export-ui.js';
 import {videoPlan} from '../js/export-policy.js';
-const app={...exportUiMixin({EXPORT_QUALITIES:{2160:{}},EXPORT_CONTAINER_CODECS:{mp4:['h264'],mkv:['h265']},EXPORT_CONTAINER_AUDIO:{mp4:['aac'],mkv:['aac']},EXPORT_SAMPLE_RATES:[48000,96000],clamp:(v,a,b)=>Math.max(a,Math.min(b,v))}),
+const app={...exportUiMixin({formatShortTime:String,humanBytes:String,EXPORT_QUALITIES:{2160:{}},EXPORT_CONTAINER_CODECS:{mp4:['h264'],mkv:['h265']},EXPORT_CONTAINER_AUDIO:{mp4:['aac'],mkv:['aac']},EXPORT_SAMPLE_RATES:[48000,96000],clamp:(v,a,b)=>Math.max(a,Math.min(b,v))}),
  exportSettings:{quality:2160,format:'mp4',fps:100,hdr:true,fakeHires:true,fakeDolby:true,bitDepth:'32f'}};
 const s=app._normalizeExportSettings();
 assert.deepEqual([s.format,s.codec,s.fps,s.audioCodec,s.fakeDolby,s.bitDepth,s.sampleRate],['mkv','h265',60,'flac',false,'24',96000]);
 assert.ok(videoPlan(s,10).confirm&&!videoPlan(s,3).confirm);
+const sdr = {...s, hdr: false};
+assert.equal(videoPlan(sdr, 3).confirm, false);
+assert.equal(videoPlan(sdr, 3.01).confirm, true);
+assert.equal(videoPlan(sdr, 10).seconds, 150);
+assert.equal(videoPlan({...sdr, fps: 120}, 10).confirm, true);
+assert.equal(videoPlan({...sdr, fps: 30}, 97).confirm, false);
+assert.equal(videoPlan({...s, fps: 30}, 10).confirm, true);
+assert.equal(videoPlan({...sdr, quality: 1080}, 97).confirm, false);
+// Two short clips cross the aggregate threshold. Cancel before recording starts.
+let confirmations = 0;
+const batch = {
+  ...app, exportSettings: {...sdr, batchSegments: '0-2;5-7'},
+  audio: {hasAudio: true, duration: 97}, state: {exporting: false},
+  _showConfirm: async () => { confirmations++; return false; },
+};
+await batch._startExport();
+assert.equal(confirmations, 1);
+assert.equal(batch.state.exporting, false);
 const dir=mkdtempSync(join(tmpdir(),'neon-check-'));
 console.log('PASS legacy settings and 4K guard',dir);
 const run=(exe,args)=>execFileSync(exe,args,{windowsHide:true});
