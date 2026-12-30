@@ -71,5 +71,5 @@
   <text x="638" y="570" class="sm">导出分辨率（720p / 1080p / 2K / 4K）先按所选宽高输出，再按模板居中裁切到目标比例。</text>
 
   <text x="40" y="614" class="sm"><tspan font-weight="700">几何边界速记：</tspan>W/H 最小 160×110 → 最大 2880×1620；至少 50% 面积留在舞台内；旋转 / 缩放后按外接框重新判定；检查器数值变化实时生效。</text>
-  <text x="40" y="642" class="foot">NEON//SCOPE Wiki · 布局与主题 · 适用 Canary 1231_01（模块尺寸 / 可见性规则同样适用于 Stable 1228_01）</text>
+  <text x="40" y="642" class="foot">NEON//SCOPE Wiki · 布局与主题 · 适用 Canary 1231_01；Stable 1228_01 的尺寸与可见性上限以该版本界面为准</text>
 </svg>
