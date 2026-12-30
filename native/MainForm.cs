@@ -313,6 +313,63 @@ internal sealed class MainForm : Form
 
 #if STUDIO_SMOKE
     // In-app integration test. Compiled out of production builds.
+    private async Task RunRecoveryMotionSmoke(CoreWebView2 web)
+    {
+        async Task Until(Func<Task<string>> probe, string label)
+        {
+            for (var i=0; i<80; i++)
+            {
+                await Task.Delay(150);
+                if (await probe()=="true") { AppPaths.Log("PASS "+label); return; }
+            }
+            throw new Exception(label);
+        }
+        var folder=Directory.CreateDirectory(Path.Combine(AppPaths.Root,"test-"+Guid.NewGuid().ToString("N"))).FullName;
+        var file=Path.Combine(folder,"autosave.NEON");
+        await File.WriteAllTextAsync(file,"previous");
+        using (var locked=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            await web.ExecuteScriptAsync("window.smokeFolder="+JsonSerializer.Serialize(folder));
+            await web.ExecuteScriptAsync("""
+                (async()=>{
+                  const app=window.neonScope,bytes=new Uint8Array(4096).fill(37);
+                  const test=Object.assign(Object.create(app),{
+                    state:{settings:{autoSave:true,savePath:window.smokeFolder}},
+                    _autoSaveBusy:false,_skipUnloadSave:false,_autoSaveSignature:'',
+                    _projectSignature:()=> 'test', _buildArchivePackage:async()=>({bytes}),_toast(){}
+                  });
+                  await test._autoSaveTick();
+                  const r=await fetch('/api/autosave'+test._autosaveQuery());
+                  const got=new Uint8Array(await r.arrayBuffer());
+                  window.recovered=!test._autoSaveDirty && !test._lastAutoSaveError && got.length===4096 && got.every(v=>v===37);
+                })()
+                """);
+            await Until(()=>web.ExecuteScriptAsync("window.recovered===true"),"native recovery read");
+        }
+        if(await File.ReadAllTextAsync(file)!="previous")throw new Exception("old archive changed");
+        AppPaths.Log("PASS previous archive intact");
+        var menu=_menuStrip.Items.OfType<ToolStripMenuItem>().Single(i=>i.Text=="动画");
+        var item=menu.DropDownItems.OfType<ToolStripMenuItem>().Single(i=>i.Text=="高级动画工作室…");
+        for(int n=0;n<2;n++)
+        {
+            menu.ShowDropDown();item.PerformClick();menu.HideDropDown();
+            var form=_motionForm ?? throw new Exception("motion window missing");
+            await Until(()=>form.SmokeWeb?.ExecuteScriptAsync("!!document.querySelector('#target option')")??Task.FromResult("false"),"motion menu open "+n);
+            if(n==0)
+            {
+                await form.SmokeWeb!.ExecuteScriptAsync("document.querySelector('#preset').selectedIndex=1;document.querySelector('#applyPreset').click()");
+                await Until(()=>web.ExecuteScriptAsync("neonScope.state.animationCues.some(c=>c.params?.studio)"),"motion write");
+                await form.SmokeWeb.ExecuteScriptAsync("document.querySelector('#undo').click()");
+                await Until(()=>web.ExecuteScriptAsync("!neonScope.state.animationCues.some(c=>c.params?.studio)"),"motion undo");
+                await form.SmokeWeb.ExecuteScriptAsync("document.querySelector('#redo').click()");
+                await Until(()=>web.ExecuteScriptAsync("neonScope.state.animationCues.some(c=>c.params?.studio)"),"motion redo");
+            }
+            form.Close();
+            if(!form.IsDisposed)throw new Exception("motion close");
+        }
+        AppPaths.Log("PASS motion close and reopen");
+    }
+
     private async void RunStudioSmoke()
     {
         try
@@ -327,6 +384,12 @@ internal sealed class MainForm : Form
                 AppPaths.Log("CLICK PASS " + selector);
             }
             await Click("#alphaNoticeBtn", "!document.body.classList.contains('alpha-locked')");
+            if(Environment.GetEnvironmentVariable("NEON_SMOKE_FOCUS")=="recovery-motion")
+            {
+                await RunRecoveryMotionSmoke(web);
+                AppPaths.Log("STUDIO DONE");
+                return;
+            }
             await Click(".lib-item[data-type=particleWave] .lib-add", "a.state.modules.some(m=>m.type==='particleWave')");
             await Click("#settingsFab", "a._isNative");
             for(int i=0;i<60;i++)
