@@ -236,7 +236,7 @@ export function uiMiscMixin(ctx) {
         }, true);
       },
 
-    _showConfirm(message, { title = '确认操作', confirmText = '确认恢复', cancelText = '取消' } = {}) {
+    _showConfirm(message, { title = '确认操作', confirmText = '确认恢复', cancelText = '取消', note = '' } = {}) {
         if (!this.dom.confirmModal) return Promise.resolve(false);
         // A newer request supersedes a modal that is still waiting for an answer.
         if (this._confirmResolve) {
@@ -245,6 +245,11 @@ export function uiMiscMixin(ctx) {
           previous(false);
         }
         this.dom.confirmMessage.textContent = message;
+        const noteEl = this.dom.confirmModal.querySelector('#confirmNote');
+        if (noteEl) {
+          noteEl.textContent = note || '';
+          noteEl.classList.toggle('hidden', !note);
+        }
         const titleEl = this.dom.confirmModal.querySelector('#confirmTitle');
         if (titleEl) titleEl.textContent = title;
         const ok = this.dom.confirmModal.querySelector('[data-confirm-ok]');

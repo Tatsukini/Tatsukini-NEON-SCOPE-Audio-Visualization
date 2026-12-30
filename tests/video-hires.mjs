@@ -24,7 +24,11 @@ let confirmations = 0;
 const batch = {
   ...app, exportSettings: {...sdr, batchSegments: '0-2;5-7'},
   audio: {hasAudio: true, duration: 97}, state: {exporting: false},
-  _showConfirm: async () => { confirmations++; return false; },
+  _showConfirm: async (_, options) => {
+    assert.equal(options.note || '', '');
+    confirmations++;
+    return false;
+  },
 };
 await batch._startExport();
 assert.equal(confirmations, 1);

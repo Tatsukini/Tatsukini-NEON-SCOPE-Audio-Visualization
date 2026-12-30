@@ -176,7 +176,9 @@ export function actionBuilderMixin(ctx) {
 
     async _resetActionBuilderFields() {
         if (!this._actionBuilderSnapshot) return;
-        const confirmed = await this._showConfirm('是否将所有参数恢复为设置前的状态');
+        const confirmed = await this._showConfirm('是否将所有参数恢复为设置前的状态', {
+          note: '此操作会恢复动作构建器打开时的全部参数',
+        });
         if (!confirmed) return;
         for (const el of this.dom.actionBuilderFields.querySelectorAll('[data-action-field]')) {
           const value = this._actionBuilderSnapshot[el.dataset.actionField];
