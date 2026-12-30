@@ -67,7 +67,7 @@ node (Join-Path $root "sync-version.mjs") --check
 if ($LASTEXITCODE) { throw "Post-build version check failed" }
 
 Copy-Item -LiteralPath (Join-Path $publish 'NEON-SCOPE.exe') -Destination $stage
-foreach ($name in 'EXE使用说明.txt','README.md','CHANGELOG.md','PLUGIN_SPEC.md','LICENSE','NOTICE','BUTTERCHURN-LICENSE.txt','assets') {
+foreach ($name in 'EXE使用说明.txt','README.md','CHANGELOG.md','PLUGIN_SPEC.md','LICENSE','NOTICE','BUTTERCHURN-LICENSE.txt','assets','docs') {
     Copy-Item -LiteralPath (Join-Path $root $name) -Destination $stage -Recurse
 }
 foreach ($id in 'aurora','scene-market','stage-key','prism','scene-loop','ledfx') {
