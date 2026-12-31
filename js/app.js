@@ -153,7 +153,7 @@ const SHORTCUT_ACTIONS = [
   { id: 'anim_redo', label: '重做动画编辑', code: 'REDO', group: '动画', default: 'Ctrl+Shift+KeyZ' },
   { id: 'edit_mode', label: '编辑 / 预览模式', code: 'EDIT', group: '编辑', default: 'KeyE' },
   { id: 'delete_module', label: '删除所选动作或模块', code: 'DELETE', group: '编辑', default: 'Delete' },
-  { id: 'duplicate_module', label: '复制所选模块', code: 'DUPLICATE', group: '编辑', default: 'Ctrl+KeyD' },
+  { id: 'duplicate_module', label: '复制所选动作 / 模块', code: 'DUPLICATE', group: '编辑', default: 'Ctrl+KeyD' },
   { id: 'layer_forward', label: '所选模块上移一层', code: 'LAYER +', group: '编辑', default: 'Ctrl+BracketRight' },
   { id: 'layer_backward', label: '所选模块下移一层', code: 'LAYER -', group: '编辑', default: 'Ctrl+BracketLeft' },
   { id: 'center_h', label: '模块水平居中', code: 'CENTER H', group: '编辑', default: 'Shift+KeyH' },

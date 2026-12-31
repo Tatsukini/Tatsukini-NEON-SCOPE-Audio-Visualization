@@ -368,18 +368,7 @@ export function timelineMixin(ctx) {
         if (!cue && ['edit', 'duplicate', 'delete'].includes(action)) return;
         if (action === 'edit') { this._openActionBuilder(cue.type, cue); return; }
         if (action === 'keys') { this._openKeyframeEditor(cue); return; }
-        if (action === 'duplicate') {
-          this._pushAnimationHistory();
-          const copy = JSON.parse(JSON.stringify(cue));
-          copy.id = uid('cue');
-          copy.time = clamp(cue.time + 0.5, 0, 36000);
-          this.state.animationCues.push(copy);
-          this.state.animationCues.sort((a, b) => a.time - b.time);
-          this._tlSelectedId = copy.id;
-          this._renderAnimationCues();
-          this._persist();
-          return;
-        }
+        if (action === 'duplicate') { this._duplicateTimelineCue(cue); return; }
         if (action === 'delete') {
           this._pushAnimationHistory();
           this.state.animationCues = this.state.animationCues.filter((item) => item.id !== cue.id);
@@ -638,6 +627,19 @@ export function timelineMixin(ctx) {
         this._emitPluginEvent('transport', this._transportSnapshot());
         this._updateTransport(t);
         this._syncTimelinePlayhead(t);
+      },
+
+    _duplicateTimelineCue(cue) {
+          this._pushAnimationHistory();
+          const copy = JSON.parse(JSON.stringify(cue));
+          copy.id = uid('cue');
+          copy.time = clamp(cue.time + 0.5, 0, 36000);
+          this.state.animationCues.push(copy);
+          this.state.animationCues.sort((a, b) => a.time - b.time);
+          this._tlSelectedId = copy.id;
+          this._lastSelectionKind = 'cue';
+          this._renderAnimationCues();
+          this._persist();
       },
 
     _selectedTimelineCue() {

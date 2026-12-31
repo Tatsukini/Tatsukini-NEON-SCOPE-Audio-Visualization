@@ -23,7 +23,7 @@ try{
    const u=new URL(r.request().url());
    if(u.href.startsWith(base)){
     if(u.pathname!=='/js/core.js')return r.continue();
-    return r.fulfill({contentType:'text/javascript',body:readFileSync('js/core.js','utf8').replace("APP_CHANNEL = 'Alpha_Canary'","APP_CHANNEL = 'Stable'").replace('APP_ADDON_MANAGER_BUNDLED = true','APP_ADDON_MANAGER_BUNDLED = false')});
+    return r.fulfill({contentType:'text/javascript',body:readFileSync('js/core.js','utf8').replace(/APP_CHANNEL = '[^']+'/,"APP_CHANNEL = 'Stable'").replace('APP_ADDON_MANAGER_BUNDLED = true','APP_ADDON_MANAGER_BUNDLED = false')});
    }
    if(offline)return r.abort();
    const parts=u.pathname.split('/');

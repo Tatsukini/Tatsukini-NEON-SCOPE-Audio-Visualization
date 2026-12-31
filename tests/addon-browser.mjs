@@ -25,7 +25,7 @@ try {
       if(u.href.startsWith(base)){
         if (u.pathname !== '/js/core.js') return route.continue();
         let body = readFileSync('js/core.js','utf8');
-        if(stable) body=body.replace("APP_CHANNEL = 'Alpha_Canary'","APP_CHANNEL = 'Stable'");
+        body=body.replace(/APP_CHANNEL = '[^']+'/, "APP_CHANNEL = '" + (stable?'Stable':'Canary') + "'");
         if(!bundled) body=body.replace('APP_ADDON_MANAGER_BUNDLED = true','APP_ADDON_MANAGER_BUNDLED = false');
         return route.fulfill({body,contentType:'text/javascript'});
       }

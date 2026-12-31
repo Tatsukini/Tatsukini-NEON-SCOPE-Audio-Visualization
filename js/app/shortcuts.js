@@ -29,9 +29,12 @@ export function shortcutsMixin(ctx) {
           const editKbd = this.dom.editBtn.querySelector('kbd');
           if (snapKbd) snapKbd.textContent = bindingLabel(this.keybinds.snap);
           if (editKbd) editKbd.textContent = bindingLabel(this.keybinds.edit_mode);
-          $$('#moduleMenu [data-menu-key]').forEach((el) => {
+          $$('[data-menu-key]').forEach((el) => {
             const action = SHORTCUT_ACTIONS.find((a) => a.id === el.dataset.menuKey);
             if (action) el.textContent = bindingLabel(this.keybinds[action.id]).toUpperCase();
+          });
+          $$('[data-binding-list]').forEach((el) => {
+            el.textContent = el.dataset.bindingList.split(' ').map(id => bindingLabel(this.keybinds[id])).join(' / ').toUpperCase();
           });
         };
         this._refreshKeybindLabels = update;
@@ -70,7 +73,7 @@ export function shortcutsMixin(ctx) {
     _setupKeyboard() {
         window.addEventListener('keydown', (e) => this._handleGlobalKeydown(e));
         window.addEventListener('keyup', (e) => {
-          if (this._seekHold && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) this._stopSeekHold();
+          if (this._seekHold && e.code === this._seekHold.code) this._stopSeekHold();
         });
         window.addEventListener('blur', () => this._stopSeekHold());
         document.addEventListener('visibilitychange', () => {
@@ -78,10 +81,10 @@ export function shortcutsMixin(ctx) {
         });
       },
 
-    _startSeekHold(direction) {
+    _startSeekHold(direction, code) {
         this._stopSeekHold();
         this._seekHold = {
-          direction,
+          direction, code,
           timer: setInterval(() => this._seekBy(direction), 200),
         };
       },
@@ -156,13 +159,13 @@ export function shortcutsMixin(ctx) {
           else if (e.code === 'Minus') action = { id: 'ui_scale_down' };
         }
         if (!action) return;
-        if (e.repeat && !action.id.startsWith('nudge_')) return;
         e.preventDefault();
         e.stopPropagation();
-        this._runShortcut(action.id, { shiftKey: e.shiftKey, fastNudge });
+        if (e.repeat && !action.id.startsWith('nudge_')) return;
+        this._runShortcut(action.id, { shiftKey: e.shiftKey, fastNudge, code: e.code });
       },
 
-    _runShortcut(id, { shiftKey = false, fastNudge = false } = {}) {
+    _runShortcut(id, { shiftKey = false, fastNudge = false, code } = {}) {
         const editing = this.state.settings.editing;
         const selected = this._selected();
         switch (id) {
@@ -179,7 +182,7 @@ export function shortcutsMixin(ctx) {
             if (this.state.exporting) return;
             const direction = id === 'seek_back' ? -1 : 1;
             this._seekBy(direction);
-            this._startSeekHold(direction);
+            if (code) this._startSeekHold(direction, code);
             break;
           }
           case 'open_export': this._openExport(); break;
@@ -198,9 +201,12 @@ export function shortcutsMixin(ctx) {
             else if (cue) this._deleteSelectedTimelineCue();
             break;
           }
-          case 'duplicate_module':
-            if (editing && selected) this._duplicateSelected();
+          case 'duplicate_module': {
+            const cue = this._selectedTimelineCue();
+            if (cue && (this._lastSelectionKind === 'cue' || !selected)) this._duplicateTimelineCue(cue);
+            else if (editing && selected) this._duplicateSelected();
             break;
+          }
           case 'center_h':
             if (editing && selected) this._centerSelected('h');
             break;

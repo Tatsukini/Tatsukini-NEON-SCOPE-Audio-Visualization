@@ -12,8 +12,8 @@ import { APP_VERSION, APP_BUILD, APP_CHANNEL, APP_CHANNEL_KIND, APP_VERSION_TAG 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
 
 const checkOnly = process.argv.includes('--check');
-const [day, serial] = APP_BUILD.split('_');
-if (!/^\d{4}_\d{1,3}$/.test(APP_BUILD)) throw Error('Expected APP_BUILD like MMDD_NN, got ' + APP_BUILD);
+const [day, serial = '0'] = APP_BUILD.split('_');
+if (!/^\d{4}(?:_\d{1,3})?$/.test(APP_BUILD)) throw Error('Expected APP_BUILD like MMDD or MMDD_NN, got ' + APP_BUILD);
 const month = Number(day.slice(0, 2));
 const date = Number(day.slice(2));
 if (month < 1 || month > 12 || date < 1 || date > 31) throw Error('Invalid MMDD in APP_BUILD: ' + day);
@@ -57,8 +57,8 @@ const checks = [
   {
     file: README,
     label: 'README stable badge',
-    ok: (text) => APP_CHANNEL_KIND === 'stable' ? text.includes('badge/stable-' + badgeTag + '-') : /badge\/stable-V[\w.]+__Stable__\d{4}__\d{2}/.test(text),
-    expect: 'stable badge V<version>__Stable__MMDD__NN (independent of Canary sync)',
+    ok: (text) => APP_CHANNEL_KIND === 'stable' ? text.includes('badge/stable-' + badgeTag + '-') : /badge\/stable-V[\w.]+__Stable__\d{4}(?:__\d{2})?/.test(text),
+    expect: 'stable badge V<version>__Stable__MMDD[__NN] (independent of Canary sync)',
   },
   {
     file: README,

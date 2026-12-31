@@ -18,7 +18,7 @@ export function updatesMixin(ctx) {
           Number(date?.[1] || 0),
           Number(num?.[1] || 0),
           Number(hotfix?.[1] || 0),
-          Number(tail?.[1] || 0),
+          Number(tail && tail.index !== date?.index + base[0].length ? tail[1] : 0),
         ];
       },
 

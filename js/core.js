@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Tatsukini
 export const HOST_PLUGIN_API = 3;
-export const APP_VERSION = '0.1.4';
-export const APP_CHANNEL = 'Alpha_Canary';
-export const APP_BUILD = '1231_01';
+export const APP_VERSION = '0.2.0';
+export const APP_CHANNEL = 'Canary';
+export const APP_BUILD = '0101';
 // 自用 / dev 构建自带插件管理器；发布给用户的包由 build-native.ps1 -ForDistribution
 // 把它改成 false，程序本体不再带管理器，改由设置页下载。
 export const APP_ADDON_MANAGER_BUNDLED = true;

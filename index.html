@@ -368,9 +368,9 @@
             <div class="shortcut-list">
               <div><span>拖动</span><kbd>MOVE</kbd></div>
               <div><span>右下角拖动</span><kbd>RESIZE</kbd></div>
-              <div><span>Shift + ← / →</span><kbd>NUDGE 10</kbd></div>
-              <div><span>Ctrl + ← / →</span><kbd>NUDGE 1</kbd></div>
-              <div><span>↑ / ↓</span><kbd>NUDGE 1</kbd></div>
+              <div><span data-binding-list="nudge_left nudge_right">Shift + ← / →</span><kbd>NUDGE 10</kbd></div>
+              <div><span data-binding-list="nudge_left_fine nudge_right_fine">Ctrl + ← / →</span><kbd>NUDGE 1</kbd></div>
+              <div><span data-binding-list="nudge_up nudge_down">↑ / ↓</span><kbd>NUDGE 1</kbd></div>
             </div>
           </div>
 
@@ -769,16 +769,16 @@
           </div>
         </div>
         <div class="shortcut-board">
-          <div><kbd>SPACE</kbd><span data-i18n="help.kbPlay">播放 / 暂停</span></div>
-          <div><kbd>G</kbd><span data-i18n="help.kbSnap">吸附开关</span></div>
-          <div><kbd>E</kbd><span data-i18n="help.kbEdit">编辑模式</span></div>
-          <div><kbd>F</kbd><span data-i18n="help.kbFocus">专注预览</span></div>
-          <div><kbd>L</kbd><span data-i18n="help.kbLoop">循环</span></div>
-          <div><kbd>DEL</kbd><span>删除所选动作 / 模块</span></div>
-          <div><kbd>← →</kbd><span>快退 / 快进 1 秒（长按连续）</span></div>
-          <div><kbd>↑ ↓</kbd><span>微调位置</span></div>
-          <div><kbd>SHIFT + ← →</kbd><span>10px 步进</span></div>
-          <div><kbd>CTRL + ← →</kbd><span>1px 步进</span></div>
+          <div><kbd data-binding-list="play_pause">SPACE</kbd><span data-i18n="help.kbPlay">播放 / 暂停</span></div>
+          <div><kbd data-binding-list="snap">G</kbd><span data-i18n="help.kbSnap">吸附开关</span></div>
+          <div><kbd data-binding-list="edit_mode">E</kbd><span data-i18n="help.kbEdit">编辑模式</span></div>
+          <div><kbd data-binding-list="focus">F</kbd><span data-i18n="help.kbFocus">专注预览</span></div>
+          <div><kbd data-binding-list="loop">L</kbd><span data-i18n="help.kbLoop">循环</span></div>
+          <div><kbd data-binding-list="delete_module">DEL</kbd><span>删除所选动作 / 模块</span></div>
+          <div><kbd data-binding-list="seek_back seek_forward">← →</kbd><span>快退 / 快进 1 秒（长按连续）</span></div>
+          <div><kbd data-binding-list="nudge_up nudge_down">↑ ↓</kbd><span>微调位置</span></div>
+          <div><kbd data-binding-list="nudge_left nudge_right">SHIFT + ← →</kbd><span>10px 步进</span></div>
+          <div><kbd data-binding-list="nudge_left_fine nudge_right_fine">CTRL + ← →</kbd><span>1px 步进</span></div>
         </div>
         <p class="help-foot">NEON//SCOPE 1.4 · 纯前端实时可视化 · 所有素材仅在本机处理，不会上传。</p>
       </div>
@@ -1700,17 +1700,17 @@
   </div>
 
   <div class="timeline-menu hidden" id="timelineMenu" role="menu">
-    <button data-timeline-menu="add">添加动作<kbd>+</kbd></button>
+    <button data-timeline-menu="add">添加动作<kbd data-menu-key="add_action">+</kbd></button>
     <button data-timeline-menu="edit">编辑所选动作<kbd>DBL</kbd></button>
     <button data-timeline-menu="keys">编辑关键帧曲线</button>
-    <button data-timeline-menu="duplicate">复制动作<kbd>CTRL + D</kbd></button>
-    <button data-timeline-menu="delete" class="danger">删除动作<kbd>DEL</kbd></button>
+    <button data-timeline-menu="duplicate">复制动作<kbd data-menu-key="duplicate_module">CTRL + D</kbd></button>
+    <button data-timeline-menu="delete" class="danger">删除动作<kbd data-menu-key="delete_module">DEL</kbd></button>
     <div class="timeline-menu-sep"></div>
-    <button data-timeline-menu="locate">定位到播放头<kbd>↵</kbd></button>
+    <button data-timeline-menu="locate">定位到播放头</button>
     <button data-timeline-menu="keyframes">显示关键帧管理总线</button>
     <button data-timeline-menu="float">浮动 / 停靠时间轴</button>
-    <button data-timeline-menu="snap">切换吸附 <span class="menu-state">ON</span><kbd>G</kbd></button>
-    <button data-timeline-menu="align">切换对齐参考 <span class="menu-state">ON</span><kbd>CTRL + K</kbd></button>
+    <button data-timeline-menu="snap">切换吸附 <span class="menu-state">ON</span><kbd data-menu-key="snap">G</kbd></button>
+    <button data-timeline-menu="align">切换对齐参考 <span class="menu-state">ON</span><kbd data-menu-key="timeline_align">CTRL + K</kbd></button>
   </div>
 
   <div class="autosave-layer hidden" id="autosaveLayer" role="status" aria-live="assertive" aria-label="正在自动存档">

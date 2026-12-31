@@ -2,16 +2,11 @@
 
 **前沿测试频道 · 功能最先落地 · 不保证稳定**
 
-[![Canary build](https://img.shields.io/badge/canary-V0.1.4__Alpha__Canary__1231__01-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.1.4_Alpha_Canary_1231_01)
+[![Canary build](https://img.shields.io/badge/canary-V0.2.0__Canary__0101-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.2.0_Canary_0101)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-1f6feb)](LICENSE)
-[![Stable channel](https://img.shields.io/badge/stable-V0.1.4__Stable__1228__01-6e7681)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization)
+[![Stable channel](https://img.shields.io/badge/stable-V0.2.0__Stable__0101-6e7681)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/releases/tag/V0.2.0_Stable_0101)
 
-> [!WARNING]
-> **这是 Canary 测试频道，不是稳定版。**
-> 本仓库的每个构建都直接对应一轮开发对话的改动，可能包含未完成的功能、行为变更、UI 重排与键位调整；存档与设置结构也可能随构建变化而不再兼容。跨构建恢复失败属于预期内的测试风险。
-> 需要稳定出片，请使用 [稳定版频道](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization/releases)。
-
-Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；差别只在发布节奏与验收强度。本仓库的 Release 说明均由该轮开发对话的实际改动汇总而成，涉及界面的版本会附上对应的测试截图。
+Stable 与 Canary 同步至 API 3，功能和工程格式一致，更新源及插件管理器按频道隔离。公开版在「设置 → 插件」按需下载管理器，自用构建内置。升级前请另存一份旧工程。
 
 > **功能入口（1229_02 基线）**
 > 高级动画工作室 → [`docs/CANARY_1229_02.md`](docs/CANARY_1229_02.md) · 镜像频谱 / 棱镜 / 场景轮播 → [`docs/CANARY_1229.md`](docs/CANARY_1229.md) · 1228_01 的粒子波场 / 视频与摄像头 / MilkDrop / GLSL / 场景 API → [`docs/CANARY_1227.md`](docs/CANARY_1227.md)。插件 API 扩展见 [`docs/PLUGIN_API_EXTENSIONS.md`](docs/PLUGIN_API_EXTENSIONS.md)。
@@ -20,14 +15,14 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 
 ## 频道对照
 
-| | **Canary（本仓库）** | **Stable** |
+| | **Canary** | **Stable** |
 | --- | --- | --- |
 | 定位 | 前沿功能试验场，供测试与尝鲜 | 面向日常使用与出片 |
 | 更新节奏 | 每轮改动单独构建、单独发版 | 功能沉淀并回归后发布 |
 | 稳定性 | 可能引入行为变更、UI 重排、键位调整 | 冻结键位与工作流 |
 | 存档兼容 | 每个构建都可能调整存档 / 设置结构 | 尽量保持兼容 |
 | 问题反馈 | 本仓库 Issues，请注明构建号 | 稳定版仓库 Issues |
-| 许可 | **AGPL-3.0-or-later**（比稳定版 GPL 更严格） | GPL-3.0-or-later |
+| 许可 | AGPL-3.0-or-later | AGPL-3.0-or-later |
 
 ---
 
@@ -53,16 +48,20 @@ Canary 与稳定版共享同一套前端资源与桌面外壳，代码同源；�
 
 | 项目 | 值 |
 | --- | --- |
-| 构建号 | `V0.1.4_Alpha_Canary_1231_01` |
-| 通道 | Canary / Alpha |
-| 基于 | `V0.1.4_Alpha_Canary_1230_02`（上一次 Canary 正式发行；本轮为 HDR10 文件名 / Hi-Res 导出文案、4K60 SDR 长片确认与确认弹窗脚注修复） |
-| 构建日期 | 2026-12-31 |
-| 发行日期 | 2026-12-31 |
-| 稳定版基线 | `V0.1.4_Stable_1228_01`（2026-12-27 发布；本轮 Stable 未改动） |
+| 构建号 | `V0.2.0_Canary_0101` |
+| 通道 | Canary |
+| 基于 | Stable 1228_01 与 Canary 1231_01 |
+| 构建日期 | 2027-01-01 |
+| 发行日期 | 2027-01-01 |
+| 宿主插件 API | 3 |
 | 许可 | AGPL-3.0-or-later（见 [LICENSE](LICENSE)、[NOTICE](NOTICE)） |
 | 可执行文件 | `dist\NEON-SCOPE.exe`、`NEON-SCOPE-win64.zip`（发行 ZIP 含 `plugins\` 离线插件目录） |
 
-### 本轮改动（1231_01）
+### 本轮改动（0101）
+
+修复改绑定位键松开后仍快进、时间轴动作复制与删除目标错误、吸附快捷键提示不同步。插件升级失败时回退到可用版本，阻止自动降级，保留旧 R API 的会话注册。
+
+### 历史改动（1231_01）
 
 - **导出文件名与说明修正**：HDR10 导出统一带 `-hdr10` 后缀（`videoOutputName`，客户端输出名与结果文件名一致，避免重复追加）；HDR10 完成提示改为 `HDR10 · HEVC 10 bit · PQ`；Hi-Res 完成提示追加 `· Hi-Res · FLAC 24bit/96kHz`，不再误写「原始音轨」；非 HDR 保留 `MKV / H265 已由本机 FFmpeg 转码` 说明。新增 `tests/video-labels.mjs`。
 - **4K60 SDR 长片也纳入高负载确认**：`heavy` 条件扩展为 4K 且（fps ≥ 60 或 HDR10）；4K60 SDR 超过 3 秒同样弹出估时/大小确认（实测 4K60 10s 估时约 02:30）。保留 4K30 SDR 建议与「前 3 秒（快速预检）」。
@@ -207,12 +206,12 @@ node server.mjs
 | --- | --- | --- |
 | 文字频谱 | [`Tatsukini/Tatsukini-Neon-Text-Spectrum`](https://github.com/Tatsukini/Tatsukini-Neon-Text-Spectrum) | 用文字与数字构成频谱柱，可竖排或环形排列，字符集 / 字号 / 字重 / 间距 / 描边 / 反相 / 乱序全可调 |
 | 模块组管理 | [`Tatsukini/Tatsukini-Neon-Module-Groups`](https://github.com/Tatsukini/Tatsukini-Neon-Module-Groups) | 把不同模块划进同一模块组，统一套用模块外观与位置尺寸，不动模块专属参数 |
-| 插件公共 API | [`Tatsukini/Tatsukini-Neon-Addon-API`](https://github.com/Tatsukini/Tatsukini-Neon-Addon-API) | 给插件开发用的共享工具箱与注册表：频谱分段、颜色工具、防抖、跨插件注册表 |
+| 插件公共 API | [`Tatsukini/Tatsukini-Neon-Addon-API`](https://github.com/Tatsukini/Tatsukini-Neon-Addon-API)（Canary）<br>[API-R](https://github.com/Tatsukini/Tatsukini-Neon-Addon-API-R)（Stable） | 给插件开发用的共享工具箱与注册表：频谱分段、颜色工具、防抖、跨插件注册表 |
 | 插件管理器 | [`Tatsukini/Tatsukini_N-S_Addon_Manager-C`](https://github.com/Tatsukini/Tatsukini_N-S_Addon_Manager-C)（Canary）<br>[`-R`](https://github.com/Tatsukini/Tatsukini_N-S_Addon_Manager-R)（稳定版） | 插件管理器本体。**发布包不再内置**，首次打开 设置 → 插件 点「下载插件管理器」即可 |
 
 ### 离线插件（宿主 API 3）
 
-下表为开发分支的六个插件版本，支持 Canary 和升级到 API 3 的 Stable。Stable `1228_01` 为 API 1，无法安装。已发布的 1231_01 ZIP 仍保留当时的 Canary 插件版本。发行 ZIP 的 `plugins\` 目录（`aurora` / `scene-market` / `stage-key` / `prism` / `scene-loop` / `ledfx`）可用于离线本地导入；独立 EXE 用户也可从插件市场或 GitHub 安装（见下方入口）。
+下表为发行包中的六个插件版本，支持 Canary 和升级到 API 3 的 Stable。Stable `1228_01` 为 API 1，无法安装。已发布的 1231_01 ZIP 仍保留当时的 Canary 插件版本。发行 ZIP 的 `plugins\` 目录（`aurora` / `scene-market` / `stage-key` / `prism` / `scene-loop` / `ledfx`）可用于离线本地导入；独立 EXE 用户也可从插件市场或 GitHub 安装（见下方入口）。
 
 **安装入口**
 
@@ -232,7 +231,7 @@ node server.mjs
 
 > 独立仓库已上线。新插件版本见各仓库的 Releases。历史标签及未发行记录见[缺口清单](docs/HISTORICAL_TAGS.md)。
 
-> 本地插件导入后仍需通过宿主校验：频道仅 `canary`、`apiVersion` 3、最低构建满足 1228_01 / 1229_02、并声明所需能力（如 `shader.register` / `scene.apply` / `stage.output`）。LedFx 默认不连接任何设备；Scene Market 需要网络权限，只在用户主动填写仓库 / 导入时联网。
+> 本地插件导入后仍需通过宿主校验：频道须匹配当前宿主、`apiVersion` 3、最低构建满足 1228_01 / 1229_02、并声明所需能力（如 `shader.register` / `scene.apply` / `stage.output`）。LedFx 默认不连接任何设备；Scene Market 需要网络权限，只在用户主动填写仓库 / 导入时联网。
 
 ---
 
@@ -314,17 +313,9 @@ node server.mjs
 
 ---
 
-## 与稳定版的差异
+## 频道选择
 
-Canary 具备稳定版的全部工作台能力，并先行接收新功能；完整功能清单、插件规范与架构说明以[稳定版 README](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization)为准。当前 Stable 发行基线为 `V0.1.4_Stable_1228_01`（2026-12-27 发布）；Canary `1229_01 / 1229_02` 是在该基线上的下一轮试验功能（镜像频谱、Prism、场景轮播、高级动画工作室、LedFx 等），尚未进入 Stable。`V0.1.4` 线先行落地：
-
-- **预览原生分辨率直绘**：按画布原生分辨率直接绘制（最大 1920×1080），不由 CSS 放大；预览与导出共用同一套绘制路径。
-- **界面音效**：开关、按钮与关键操作使用合成音效，无外部音频文件。
-- **退出自动存档握手**：退出前等待存档写完，失败时显示状态覆盖层。
-- **方向键 / Delete 语义**：←/→ 快退 / 快进 1 秒（长按连续步进）；Shift / Ctrl + 方向键微调模块；Delete 无需先聚焦面板即可删除。
-- **设置侧边栏纵向布局**：窄窗口收为图标栏，不再退化成横向按钮条。
-
----
+本次双频道功能一致。Stable 使用 Manager-R 与 API-R，Canary 使用 Manager-C 与公共 API。后续独立更新。
 
 ## 已知限制
 
@@ -344,11 +335,11 @@ Canary 具备稳定版的全部工作台能力，并先行接收新功能；完�
 
 ## 许可 / License
 
-**本仓库自 `V0.1.4_Alpha_Canary_1114_7` 起使用 GNU Affero General Public License v3.0 或更高版本（AGPL-3.0-or-later）**，比稳定版仓库的 GPL-3.0-or-later 更严格：
+两个频道的主程序自有代码采用 AGPL-3.0-or-later。历史版本和第三方资源按原许可使用。
 
 - 分发修改后的程序时，必须按 AGPL 提供完整对应源代码。
 - 如果你修改程序并通过网络让其他用户使用，必须向这些用户提供修改版的对应源代码（AGPL 第 13 条）。
-- 不得对 Canary 构建附加额外限制条款；如需更宽松的条款，请使用稳定版仓库的 GPL 构建。
+- 分发修改版时保留版权与许可声明，显著标明修改及日期。
 
 `assets/` 下的示例音频、MIDI、字体与图片仍归各自作者所有，不在 AGPL 范围内；详见 [NOTICE](NOTICE)。应用内 设置 → 关于 → 许可与版权声明 同步列出本程序的 AGPL 条目。
 
