@@ -29,7 +29,7 @@ export function pluginsMixin(ctx) {
       },
 
     _savePluginRecords(records) {
-        safeStore(PLUGINS_KEY, JSON.stringify(records));
+        return safeStore(PLUGINS_KEY, JSON.stringify(records));
       },
 
     async _dedupePluginRecords({ persist = true, silent = true } = {}) {
@@ -1295,6 +1295,15 @@ export function pluginsMixin(ctx) {
           else if (src.startsWith('pnpm:')) iconUrl = `https://unpkg.com/${src.slice(5)}/${iconName}`;
           if (iconUrl) record.iconData = await this._pluginIconDataFromUrl(iconUrl);
         }
+        const installed = this._pluginRecords().find(p => p.id === record.id);
+        if (installed) {
+          if (!await this._replacePlugin(installed, record))
+            throw Error(record.lastError || '新版激活失败，已保留原版本');
+          this._renderPluginManager();
+          this._notifyPluginsChanged();
+          this.dom.pluginStatus.textContent = '已重新安装 ' + record.name;
+          return record;
+        }
         records.push(record);
         this._savePluginRecords(records);
         if (this._standaloneSettings) {
@@ -1454,6 +1463,8 @@ export function pluginsMixin(ctx) {
         else throw new Error('本地插件没有更新源');
         const id = update.manifest.id || update.manifest.name.toLowerCase();
         if (canonicalId(id) !== canonicalId(record.id)) throw Error('更新清单与已安装插件 ID 不一致');
+        if (this._versionNewer(record.version, update.version))
+          throw Error('更新源版本低于已安装版本，已保留本地版本');
         const current = new Set(record.manifest?.permissions || []);
         update.addedPermissions = (update.manifest.permissions || []).filter(key => key !== 'modules' && !current.has(key));
         return update;
@@ -1483,10 +1494,7 @@ export function pluginsMixin(ctx) {
               installedAt: new Date().toISOString(),
               lastError: '',
             };
-            const records = this._pluginRecords().filter((item) => item.id !== id);
-            records.push(this._pluginPersistRecord(next));
-            this._savePluginRecords(records);
-            const ok = !next.enabled || await this._activatePlugin(next);
+            const ok = await this._replacePlugin(record, next);
             if (ok) updated += 1;
             else failures.push(`${record.name}: ${next.lastError || '激活失败'}`);
           } catch (err) {
@@ -1503,7 +1511,7 @@ export function pluginsMixin(ctx) {
         }
         this._toast(failures.length ? `插件更新完成，${failures.length} 个失败` : `插件已更新 · ${updated} 个`,
           failures.length ? 'error' : 'success', 4200);
-        if (this._isNative) this._notifyPluginsChanged();
+        if (updated) this._notifyPluginsChanged();
       },
 
     async _reloadPlugin(id) {
@@ -1542,10 +1550,8 @@ export function pluginsMixin(ctx) {
             else if (src.startsWith('pnpm:')) iconUrl = `https://unpkg.com/${src.slice(5)}/${iconName}`;
             if (iconUrl) next.iconData = await this._pluginIconDataFromUrl(iconUrl);
           }
-          const records = this._pluginRecords().filter((item) => item.id !== id);
-          records.push(this._pluginPersistRecord(next));
-          this._savePluginRecords(records);
-          const ok = await this._activatePlugin(next);
+          const ok = await this._replacePlugin(record, next);
+          if (ok) this._notifyPluginsChanged();
           if (this.dom.pluginStatus) {
             this.dom.pluginStatus.textContent = ok
               ? `已重新下载并加载 ${record.name}`
@@ -1704,7 +1710,25 @@ export function pluginsMixin(ctx) {
     return removed;
   },
 
-  async _activatePlugin(record) {
+    async _replacePlugin(current, next) {
+        // Keep the last usable package on disk until the new code activates.
+        if (!next.enabled) {
+          if (!this._savePluginRecords(this._pluginRecords().map(item =>
+            item.id === current.id ? this._pluginPersistRecord(next) : item)))
+            throw Error('插件存储空间不足，未更新');
+          return true;
+        }
+        const live = this._pluginRuntimes.has(current.id);
+        const shared = current.id === 'tatsukini-neon-addon-api-r' && globalThis.TatsukiniNeonAddon;
+        const ok = await this._activatePlugin(next, { replacing: true });
+        if (!ok && live) {
+          if (shared) globalThis.TatsukiniNeonAddon = shared;
+          if (!await this._activatePlugin(current, { restoring: true })) next.lastError += '；原版本恢复失败';
+        }
+        return ok;
+      },
+
+  async _activatePlugin(record, { replacing = false, restoring = false } = {}) {
         let manager;
         try {
           const manifest = record.manifest || record;
@@ -1825,6 +1849,7 @@ export function pluginsMixin(ctx) {
                 this._savePluginRecords(records);
                 const loaded = await this._activatePlugin(this._pluginRecords().find((p) => p.id === id));
                 this._renderPluginManager();
+                this._notifyPluginsChanged();
                 return loaded;
               },
               disable: async (id) => {
@@ -1836,6 +1861,7 @@ export function pluginsMixin(ctx) {
                 this._renderPluginManager();
                 this._renderPluginInspectorSections();
                 this._renderLibrary();
+                this._notifyPluginsChanged();
                 this._persist();
                 return true;
               },
@@ -1991,7 +2017,14 @@ export function pluginsMixin(ctx) {
               readBytes: (file) => (typeof file?.arrayBuffer === 'function' ? file.arrayBuffer() : Promise.reject(new Error('readBytes 需要 File 对象'))),
             },
           };
-          if (previous?.deactivate) {
+          // Legacy Addon API R deletes its global even on a hot reload.
+          const legacy = globalThis.TatsukiniNeonAddon;
+          if (previous && pluginId === 'tatsukini-neon-addon-api-r' &&
+              legacy?.version === 1 && legacy.scope?.startsWith(pluginId + '@') &&
+              typeof legacy.list === 'function' && typeof legacy.get === 'function') {
+            context.previousAddonEntries = legacy.list().map(key => [key, legacy.get(key)]);
+          }
+          if (!restoring && previous?.deactivate) {
             try { await previous.deactivate({ reload: true }); } catch { /* ignore */ }
           }
           await module.activate(context);
@@ -2043,7 +2076,7 @@ export function pluginsMixin(ctx) {
           const persistable = this._pluginPersistRecord(record);
           if (index >= 0) {
             records[index] = {
-              ...records[index],
+              ...(replacing ? persistable : records[index]),
               enabled: true,
               moduleCount: registered.length,
               settingsSchema: runtime.settingsSchema,
@@ -2051,12 +2084,13 @@ export function pluginsMixin(ctx) {
               lastError: '',
             };
           } else records.push(persistable);
-          this._savePluginRecords(records);
+          if (!this._savePluginRecords(records) && replacing) throw Error('插件存储空间不足，未更新');
           this._renderLibrary();
           this.visualizer?.syncOverlay();
           return true;
         } catch (err) {
           record.lastError = err.message;
+          if (replacing) return false;
           record.enabled = Boolean(previous);
           this._pluginEventMap?.delete(record.id);
           const records = this._pluginRecords();
