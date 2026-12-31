@@ -1,6 +1,6 @@
-# NEON//SCOPE `CANARY`
+# NEON//SCOPE `STABLE`
 
-**前沿测试频道 · 功能最先落地 · 不保证稳定**
+**稳定频道 · Windows x64 · API 3**
 
 [![Canary build](https://img.shields.io/badge/canary-V0.2.0__Canary__0101-e5397f)](https://github.com/Tatsukini/Tatsukini-NEON-SCOPE-Audio-Visualization-Canary/releases/tag/V0.2.0_Canary_0101)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-1f6feb)](LICENSE)
@@ -48,8 +48,8 @@ Stable 与 Canary 同步至 API 3，功能和工程格式一致，更新源及�
 
 | 项目 | 值 |
 | --- | --- |
-| 构建号 | `V0.2.0_Canary_0101` |
-| 通道 | Canary |
+| 构建号 | `V0.2.0_Stable_0101` |
+| 通道 | Stable |
 | 基于 | Stable 1228_01 与 Canary 1231_01 |
 | 构建日期 | 2027-01-01 |
 | 发行日期 | 2027-01-01 |
